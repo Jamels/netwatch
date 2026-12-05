@@ -35,9 +35,26 @@ func executeTransparencyAudit(ctx context.Context, rt *runtimeCtx, record bool) 
 	}
 	rCancel()
 
-	live = transparency.RunAudit(ctx, netLabel, route.Interface, route.Gateway, rt.cfg.General.RawIdentifiers, transparency.AuditorOptions{
-		Timeout: 2500 * time.Millisecond,
-	})
+	auditOpts := transparency.AuditorOptions{
+		Timeout:              rt.cfg.Transparency.Timeout.Duration,
+		ApprovedDNSDomains:   rt.cfg.Transparency.ApprovedDNSDomains,
+		ApprovedTLSTargets:   rt.cfg.Transparency.ApprovedTLSTargets,
+		ApprovedHTTPCheckURL: rt.cfg.Transparency.ApprovedHTTPCheckURL,
+	}
+	if len(rt.cfg.Transparency.ApprovedProtocols) > 0 {
+		auditOpts.ApprovedProtocols = make([]transparency.ApprovedProtocolTarget, 0, len(rt.cfg.Transparency.ApprovedProtocols))
+		for _, p := range rt.cfg.Transparency.ApprovedProtocols {
+			auditOpts.ApprovedProtocols = append(auditOpts.ApprovedProtocols, transparency.ApprovedProtocolTarget{
+				Name:   p.Name,
+				Target: p.Target,
+				Port:   p.Port,
+			})
+		}
+	}
+	if !rt.cfg.Transparency.SysProxyCheck {
+		auditOpts.SysProxy = func(context.Context) string { return "" }
+	}
+	live = transparency.RunAudit(ctx, netLabel, route.Interface, route.Gateway, rt.cfg.General.RawIdentifiers, auditOpts)
 	stored = live
 	if !rt.cfg.General.RawIdentifiers {
 		pseudo := privacy.NewPseudonymizer(false)

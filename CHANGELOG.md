@@ -2,6 +2,19 @@
 
 All notable changes to NetWatch will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Network Transparency & Restriction Analysis**:
+  - Bounded, non-invasive transparency auditor (`internal/transparency`, `netwatch audit`, Main Menu `1`) covering DNS filtering/sinkholing, approved protocol reachability (`:80`, `:443`, `:853`, `:22`), TLS certificate inspection, local/transparent proxy indicators, and captive portal redirection checks.
+  - Epistemic evidence tagging (`observed`, `inferred`, `theoretical`, `unknown`) on every finding, separating directly measured facts from technical operator visibility.
+  - `[transparency]` configuration section in `config.toml` (`TransparencyConfig`) for approved DNS domains, TLS targets, HTTP check URL, protocol targets, timeouts, and system proxy checks.
+- **Policy History & Cross-Network Comparison**:
+  - SQLite WAL schema v2 (`policy_audits` table) with deterministic policy fingerprinting and `transparency.SanitizeAuditReport` pre-storage redaction.
+  - `netwatch policies list` / `netwatch policies diff` CLI commands and interactive `PoliciesModel` (Main Menu `2`) for comparing network policies over time and across networks.
+- **Survey Intelligence & Trends**:
+  - Signal quality distribution buckets, signal-conditioned performance, Pearson correlations (`n >= 8`), per-location health status, channel congestion summaries, and multi-session regression trends (`netwatch trends`, `[D]` TUI modal).
+
 ## [v0.1.0] — Release Candidate
 
 ### Added

@@ -49,3 +49,13 @@ NetWatch never captures application traffic, never performs port scans, and neve
 | UPnP IGD Discovery | Local gateway (`239.255.255.250:1900` SSDP + gateway-IP-matched XML, `64 KiB` cap, no redirects) | Disabled by default (`60s` / on gateway change if enabled) | Opt-in via `--upnp` or `probes.upnp_discovery_enabled = true` |
 | Public IP Check | `https://api.ipify.org` | Disabled by default (`60s` if enabled) | Opt-in via `--public-ip` / `probes.public_ip_endpoint` |
 | Local Throughput (`iperf3`) | None | Disabled by default | Opt-in on demand via `survey --iperf-server <host>` |
+| Transparency DNS Audit | `example.com`, `one.one.one.one` | On demand (`netwatch audit` / Main Menu `1`) | `[transparency].approved_dns_domains` |
+| Transparency Protocol Reachability | `example.com:80`, `example.com:443`, `1.1.1.1:853`, `github.com:22` | On demand (`netwatch audit` / Main Menu `1`) | `[transparency].approved_protocols` |
+| Transparency TLS Inspection | `example.com:443`, `one.one.one.one:443` | On demand (`netwatch audit` / Main Menu `1`) | `[transparency].approved_tls_targets` |
+| Transparency Captive / HTTP Check | `http://connectivitycheck.gstatic.com/generate_204` (no-redirect, 64 KiB cap) | On demand (`netwatch audit` / Main Menu `1`) | `[transparency].approved_http_check_url` |
+
+### Transparency Audit Privacy & Epistemic Boundaries
+
+- **Pre-Storage Sanitization**: `transparency.SanitizeAuditReport` runs before any `policy_audits` SQLite row or policy comparison export is written, replacing `NetworkLabel` (`NET-xx`), `GatewayIP` (`GW-xx`), and proxy environment variable values unless `--raw-identifiers` is explicitly enabled.
+- **No Circumvention & No Packet Capture**: NetWatch never bypasses network controls, never captures other users' traffic, and tags every transparency finding as `observed`, `inferred`, `theoretical`, or `unknown` without claiming active operator logging merely from technical capability.
+

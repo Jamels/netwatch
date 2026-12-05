@@ -109,14 +109,32 @@ type ThemeTokens struct {
 	Muted      string `toml:"muted"`
 }
 
+// TransparencyProtocolTarget configures one approved protocol reachability probe target.
+type TransparencyProtocolTarget struct {
+	Name   string `toml:"name"`
+	Target string `toml:"target"`
+	Port   int    `toml:"port"`
+}
+
+// TransparencyConfig configures bounded, non-invasive network transparency audits.
+type TransparencyConfig struct {
+	Timeout              Duration                     `toml:"timeout"`
+	ApprovedDNSDomains   []string                     `toml:"approved_dns_domains"`
+	ApprovedTLSTargets   []string                     `toml:"approved_tls_targets"`
+	ApprovedHTTPCheckURL string                       `toml:"approved_http_check_url"`
+	ApprovedProtocols    []TransparencyProtocolTarget `toml:"approved_protocols"`
+	SysProxyCheck        bool                         `toml:"sys_proxy_check"`
+}
+
 // Config is the root NetWatch configuration.
 type Config struct {
-	General    GeneralConfig          `toml:"general"`
-	Sampling   SamplingConfig         `toml:"sampling"`
-	Probes     ProbesConfig           `toml:"probes"`
-	Aliases    AliasesConfig          `toml:"aliases"`
-	Thresholds ThresholdsConfig       `toml:"thresholds"`
-	Themes     map[string]ThemeTokens `toml:"themes"`
+	General      GeneralConfig          `toml:"general"`
+	Sampling     SamplingConfig         `toml:"sampling"`
+	Probes       ProbesConfig           `toml:"probes"`
+	Transparency TransparencyConfig     `toml:"transparency"`
+	Aliases      AliasesConfig          `toml:"aliases"`
+	Thresholds   ThresholdsConfig       `toml:"thresholds"`
+	Themes       map[string]ThemeTokens `toml:"themes"`
 }
 
 // Default returns a safe, privacy-preserving baseline Config.
@@ -150,6 +168,19 @@ func Default() Config {
 			NearbyScanEnabled:    false,
 			UPnPDiscoveryEnabled: false,
 			IperfServer:          "",
+		},
+		Transparency: TransparencyConfig{
+			Timeout:              Duration{2500 * time.Millisecond},
+			ApprovedDNSDomains:   []string{"example.com", "one.one.one.one"},
+			ApprovedTLSTargets:   []string{"example.com:443", "one.one.one.one:443"},
+			ApprovedHTTPCheckURL: "http://connectivitycheck.gstatic.com/generate_204",
+			ApprovedProtocols: []TransparencyProtocolTarget{
+				{Name: "HTTP", Target: "example.com", Port: 80},
+				{Name: "HTTPS", Target: "example.com", Port: 443},
+				{Name: "DNS-over-TLS", Target: "1.1.1.1", Port: 853},
+				{Name: "SSH", Target: "github.com", Port: 22},
+			},
+			SysProxyCheck: true,
 		},
 		Aliases: AliasesConfig{
 			AccessPoints: map[string]string{},
@@ -487,6 +518,21 @@ func (c Config) Validate() error {
 	}
 	if c.General.RetentionDays < 0 {
 		return errors.New("general.retention_days cannot be negative")
+	}
+	if c.Transparency.Timeout.Duration < 250*time.Millisecond {
+		return fmt.Errorf("transparency.timeout (%s) must be >= 250ms", c.Transparency.Timeout.Duration)
+	}
+	if url := strings.TrimSpace(c.Transparency.ApprovedHTTPCheckURL); url != "" &&
+		!strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		return fmt.Errorf("transparency.approved_http_check_url %q must start with http:// or https://", url)
+	}
+	for i, p := range c.Transparency.ApprovedProtocols {
+		if strings.TrimSpace(p.Name) == "" || strings.TrimSpace(p.Target) == "" {
+			return fmt.Errorf("transparency.approved_protocols[%d] requires non-empty name and target", i)
+		}
+		if p.Port < 1 || p.Port > 65535 {
+			return fmt.Errorf("transparency.approved_protocols[%d].port (%d) must be 1..65535", i, p.Port)
+		}
 	}
 	return nil
 }

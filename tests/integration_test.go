@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/Jamels/netwatch/internal/network"
+	"github.com/Jamels/netwatch/internal/privacy"
 	"github.com/Jamels/netwatch/internal/storage"
+	"github.com/Jamels/netwatch/internal/transparency"
 )
 
 func buildTestBinary(t *testing.T) string {
@@ -413,18 +415,149 @@ func TestPolicyAuditsStorageAndPoliciesCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Seed two sanitized policy audits directly to test offline CLI diffing and listing
 	if _, err := st.ListPolicyAudits(5); err != nil {
 		t.Fatal(err)
 	}
 	_ = st.Close()
 
-	// Verify netwatch audit --help and policies list work cleanly
+	// Empty DB listing
 	out, errOut, code := runCLI(t, bin, nil, "policies", "list", "--db", dbPath)
 	if code != 0 {
 		t.Fatalf("policies list failed (code=%d): %s\n%s", code, errOut, out)
 	}
 	if !strings.Contains(out, "No policy audits") {
 		t.Fatalf("unexpected policies list output: %s", out)
+	}
+
+	// Seed two sanitized policy audits directly to test offline CLI diffing and listing
+	st, err = storage.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now().Add(-10 * time.Minute).UTC()
+	a1 := transparency.AuditReport{
+		ID:            "audit-01",
+		Timestamp:     t0,
+		NetworkLabel:  "HomeCorp-Private",
+		InterfaceName: "wlan0",
+		GatewayIP:     "10.42.0.1",
+		DNS: transparency.DNSAuditResult{
+			DoT853Reachable: "reachable",
+			DoH443Reachable: "reachable",
+			FilteringStatus: "none_observed",
+			Summary:         "Standard resolution observed",
+			Level:           transparency.EvidenceObserved,
+		},
+		Protocols: []transparency.ProtocolProbeResult{
+			{Name: "HTTPS", Target: "example.com", Port: 443, Transport: "tcp", Status: "reachable", Level: transparency.EvidenceObserved},
+			{Name: "DNS-over-TLS", Target: "1.1.1.1", Port: 853, Transport: "tcp", Status: "reachable", Level: transparency.EvidenceObserved},
+		},
+		TLS: []transparency.TLSCertAuditResult{
+			{Target: "example.com:443", Reachable: true, TLSVersion: "TLS 1.3", ChainVerified: true, Level: transparency.EvidenceObserved},
+		},
+		Proxy: transparency.ProxyAuditResult{
+			Level:   transparency.EvidenceObserved,
+			Summary: "No proxy indicators",
+		},
+		CaptivePortal: transparency.CaptivePortalResult{
+			TargetURL:  "http://connectivitycheck.gstatic.com/generate_204",
+			StatusCode: 204,
+			Level:      transparency.EvidenceObserved,
+		},
+	}
+	a1.PolicyFingerprint = transparency.ComputePolicyFingerprint(a1)
+
+	a2 := transparency.AuditReport{
+		ID:            "audit-02",
+		Timestamp:     t0.Add(5 * time.Minute),
+		NetworkLabel:  "GuestPortal-Secret",
+		InterfaceName: "wlan0",
+		GatewayIP:     "172.16.99.1",
+		DNS: transparency.DNSAuditResult{
+			DoT853Reachable: "blocked_or_timeout",
+			DoH443Reachable: "reachable",
+			FilteringStatus: "suspected",
+			Summary:         "DoT port 853 timed out",
+			Level:           transparency.EvidenceInferred,
+		},
+		Protocols: []transparency.ProtocolProbeResult{
+			{Name: "HTTPS", Target: "example.com", Port: 443, Transport: "tcp", Status: "reachable", Level: transparency.EvidenceObserved},
+			{Name: "DNS-over-TLS", Target: "1.1.1.1", Port: 853, Transport: "tcp", Status: "timeout", Level: transparency.EvidenceObserved},
+		},
+		TLS: []transparency.TLSCertAuditResult{
+			{Target: "example.com:443", Reachable: true, TLSVersion: "TLS 1.3", ChainVerified: false, InterceptionSuspect: true, Level: transparency.EvidenceInferred},
+		},
+		Proxy: transparency.ProxyAuditResult{
+			TransparentProxy: true,
+			ObservedHeaders:  []string{"Via: 1.1 proxy-internal"},
+			Level:            transparency.EvidenceObserved,
+			Summary:          "Proxy header observed",
+		},
+		CaptivePortal: transparency.CaptivePortalResult{
+			TargetURL:   "http://connectivitycheck.gstatic.com/generate_204",
+			StatusCode:  302,
+			RedirectURL: "http://portal.local/login",
+			Detected:    true,
+			Level:       transparency.EvidenceObserved,
+		},
+	}
+	a2.PolicyFingerprint = transparency.ComputePolicyFingerprint(a2)
+
+	pseudo := privacy.NewPseudonymizer(false)
+	transparency.SanitizeAuditReport(&a1, pseudo)
+	transparency.SanitizeAuditReport(&a2, pseudo)
+	if err := st.InsertPolicyAudit(a1); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InsertPolicyAudit(a2); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+
+	// Verify policies list --json returns 2 sanitized audits without leaking raw identifiers
+	listOut, errOut, code := runCLI(t, bin, nil, "policies", "list", "--json", "--db", dbPath)
+	if code != 0 {
+		t.Fatalf("policies list --json failed (code=%d): %s\n%s", code, errOut, listOut)
+	}
+	var listed []transparency.AuditReport
+	if err := json.Unmarshal([]byte(listOut), &listed); err != nil {
+		t.Fatalf("unmarshal policies list --json: %v\n%s", err, listOut)
+	}
+	if len(listed) != 2 {
+		t.Fatalf("expected 2 policy audits, got %d", len(listed))
+	}
+	for _, secret := range []string{"HomeCorp-Private", "GuestPortal-Secret", "10.42.0.1", "172.16.99.1"} {
+		if strings.Contains(listOut, secret) {
+			t.Fatalf("raw identifier %q leaked in policies list --json", secret)
+		}
+	}
+
+	// Verify policies diff previous latest --format markdown
+	diffMD, errOut, code := runCLI(t, bin, nil, "policies", "diff", "previous", "latest", "--format", "markdown", "--db", dbPath)
+	if code != 0 {
+		t.Fatalf("policies diff markdown failed (code=%d): %s\n%s", code, errOut, diffMD)
+	}
+	for _, want := range []string{"# NetWatch Network Policy Comparison", "DNS-over-TLS", "TLS", "Captive portal"} {
+		if !strings.Contains(diffMD, want) {
+			t.Fatalf("expected %q in policies diff markdown:\n%s", want, diffMD)
+		}
+	}
+	for _, secret := range []string{"HomeCorp-Private", "GuestPortal-Secret", "10.42.0.1", "172.16.99.1"} {
+		if strings.Contains(diffMD, secret) {
+			t.Fatalf("raw identifier %q leaked in policies diff markdown", secret)
+		}
+	}
+
+	// Verify policies diff previous latest --format json
+	diffJSON, errOut, code := runCLI(t, bin, nil, "policies", "diff", "previous", "latest", "--format", "json", "--db", dbPath)
+	if code != 0 {
+		t.Fatalf("policies diff --format json failed (code=%d): %s\n%s", code, errOut, diffJSON)
+	}
+	var diffPayload map[string]any
+	if err := json.Unmarshal([]byte(diffJSON), &diffPayload); err != nil {
+		t.Fatalf("unmarshal policies diff --format json: %v\n%s", err, diffJSON)
+	}
+	if _, ok := diffPayload["diffs"]; !ok {
+		t.Fatalf("expected diffs key in diff json: %s", diffJSON)
 	}
 }
