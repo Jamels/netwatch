@@ -1,0 +1,76 @@
+version: 2
+
+project_name: netwatch
+
+before:
+  hooks:
+    - go mod tidy
+    - go test -count=1 ./...
+
+builds:
+  - id: netwatch-linux
+    main: ./cmd/netwatch
+    binary: netwatch
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/Jamels/netwatch/internal/version.Version={{.Version}}
+      - -X github.com/Jamels/netwatch/internal/version.Commit={{.ShortCommit}}
+      - -X github.com/Jamels/netwatch/internal/version.BuildDate={{.Date}}
+
+  - id: netwatch-darwin
+    main: ./cmd/netwatch
+    binary: netwatch
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/Jamels/netwatch/internal/version.Version={{.Version}}
+      - -X github.com/Jamels/netwatch/internal/version.Commit={{.ShortCommit}}
+      - -X github.com/Jamels/netwatch/internal/version.BuildDate={{.Date}}
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - THIRD_PARTY_NOTICES.md
+      - CHANGELOG.md
+      - README.md
+      - docs/*
+
+checksum:
+  name_template: checksums.txt
+
+# Homebrew tap publishing (uncomment repository details when tap repo is created)
+# brews:
+#   - repository:
+#       owner: Jamels
+#       name: homebrew-tap
+#     directory: Formula
+#     homepage: https://github.com/Jamels/netwatch
+#     description: Cross-platform network surveying, monitoring, and diagnostics CLI
+#     license: MIT
+#     test: |
+#       system "#{bin}/netwatch", "version"
+#       system "#{bin}/netwatch", "doctor", "--json"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"

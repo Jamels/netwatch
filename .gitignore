@@ -1,0 +1,19 @@
+# Compiled binaries and release artifacts
+/netwatch
+/bin/
+/dist/
+
+# Databases and local exports
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Test and coverage outputs
+*.out
+coverage.txt
+
+# OS/editor files
+.DS_Store
+*.swp
+*~
