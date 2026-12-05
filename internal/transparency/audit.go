@@ -194,6 +194,7 @@ func RunAudit(ctx context.Context, networkLabel, ifaceName, gatewayIP string, ra
 		rep.DNS.DoH443Reachable = "unknown"
 	}
 
+	rep.Exposure = assessExposure(rep)
 	rep.Findings = buildFindings(rep)
 	rep.PolicyFingerprint = ComputePolicyFingerprint(rep)
 	return rep
@@ -395,6 +396,7 @@ func auditTLS(ctx context.Context, opts AuditorOptions) []TLSCertAuditResult {
 
 func populateTLSDetails(res *TLSCertAuditResult, state tls.ConnectionState) {
 	res.TLSVersion = tlsVersionName(state.Version)
+	res.CipherSuite = tls.CipherSuiteName(state.CipherSuite)
 	res.ALPN = state.NegotiatedProtocol
 	if len(state.PeerCertificates) > 0 {
 		leaf := state.PeerCertificates[0]
@@ -493,6 +495,85 @@ func auditProxyAndCaptive(ctx context.Context, opts AuditorOptions) (ProxyAuditR
 		px.Summary = "No local proxy environment variables or transparent HTTP proxy headers observed"
 	}
 	return px, cp
+}
+
+func assessExposure(rep AuditReport) ExposureAssessment {
+	exp := ExposureAssessment{
+		OverallPosture: "open_with_metadata_exposure",
+		Level:          EvidenceObserved,
+	}
+
+	// DNS visibility
+	switch {
+	case rep.DNS.FilteringStatus == "suspected":
+		exp.DNSVisibility = "DNS filtering or response modification suspected; local resolver behavior differs from standard resolution."
+	case rep.DNS.DoT853Reachable != "reachable" && rep.DNS.DoH443Reachable != "reachable":
+		exp.DNSVisibility = "Encrypted DNS ports (:853, :443) unreachable; plain UDP/53 queries remain observable on-path."
+	default:
+		exp.DNSVisibility = "Encrypted DNS transport reachable; plain UDP/53 queries (if used by OS) remain theoretically observable on-path."
+	}
+
+	// Transport & TLS visibility
+	tlsSuspect := false
+	tlsVerified := false
+	for _, t := range rep.TLS {
+		if t.InterceptionSuspect {
+			tlsSuspect = true
+		} else if t.Reachable && t.ChainVerified {
+			tlsVerified = true
+		}
+	}
+	switch {
+	case tlsSuspect:
+		exp.TransportVisibility = "Potential TLS interception indicators observed; an on-path middlebox may be able to inspect HTTPS payloads if its CA is trusted."
+	case tlsVerified:
+		exp.TransportVisibility = "Public TLS certificate chains verified; destination IPs, ports, SNI hostnames, and packet timing remain theoretically observable."
+	default:
+		exp.TransportVisibility = "TLS inspection status unknown (probes unreachable); connection metadata remains theoretically observable on-path."
+	}
+
+	// Intermediary status
+	switch {
+	case rep.CaptivePortal.Detected:
+		exp.IntermediaryStatus = "Captive portal or HTTP redirection observed."
+	case rep.Proxy.TransparentProxy:
+		exp.IntermediaryStatus = "Transparent HTTP proxy headers observed in responses."
+	case len(rep.Proxy.ConfiguredEnvVars) > 0:
+		exp.IntermediaryStatus = fmt.Sprintf("Local proxy environment configured (%d variable(s)).", len(rep.Proxy.ConfiguredEnvVars))
+	default:
+		exp.IntermediaryStatus = "No captive portal or HTTP proxy headers observed."
+	}
+
+	// Overall posture (strictly descriptive, never claiming active logging)
+	blockedProtocols := 0
+	for _, p := range rep.Protocols {
+		if p.Status != "reachable" {
+			blockedProtocols++
+		}
+	}
+	switch {
+	case rep.CaptivePortal.Detected:
+		exp.OverallPosture = "captive_portal"
+		exp.Level = rep.CaptivePortal.Level
+		exp.Summary = "Captive portal / HTTP redirection observed; unauthenticated traffic may be intercepted or redirected."
+	case tlsSuspect || rep.Proxy.TransparentProxy:
+		exp.OverallPosture = "intermediary_detected"
+		exp.Level = EvidenceInferred
+		exp.Summary = "Active intermediary indicators (TLS cert pattern or proxy headers) observed; payload/metadata exposure depends on local trust."
+	case blockedProtocols > 0 || rep.DNS.FilteringStatus == "suspected":
+		exp.OverallPosture = "restricted"
+		exp.Level = EvidenceInferred
+		exp.Summary = fmt.Sprintf("Selective protocol/DNS restrictions observed (%d port(s) unreachable, DNS=%s); operator retention remains unknown.", blockedProtocols, rep.DNS.FilteringStatus)
+	case !tlsVerified && len(rep.Protocols) == 0:
+		exp.OverallPosture = "unknown"
+		exp.Level = EvidenceUnknown
+		exp.Summary = "Insufficient probe responses to characterize network posture."
+	default:
+		exp.OverallPosture = "open_with_metadata_exposure"
+		exp.Level = EvidenceTheoretical
+		exp.Summary = "Approved protocols and public TLS verified; standard on-path metadata (IPs, ports, SNI, timing) remains technically visible."
+	}
+	return exp
 }
 
 func buildFindings(rep AuditReport) []Finding {
@@ -647,6 +728,9 @@ func CompareAudits(a, b AuditReport) []string {
 	var diffs []string
 	if a.PolicyFingerprint == b.PolicyFingerprint {
 		return []string{fmt.Sprintf("No policy changes detected (fingerprint %s unchanged).", b.PolicyFingerprint)}
+	}
+	if a.Exposure.OverallPosture != "" && b.Exposure.OverallPosture != "" && a.Exposure.OverallPosture != b.Exposure.OverallPosture {
+		diffs = append(diffs, fmt.Sprintf("Privacy exposure posture changed: %s -> %s", a.Exposure.OverallPosture, b.Exposure.OverallPosture))
 	}
 	if a.DNS.FilteringStatus != b.DNS.FilteringStatus {
 		diffs = append(diffs, fmt.Sprintf("DNS filtering changed: %s -> %s", a.DNS.FilteringStatus, b.DNS.FilteringStatus))

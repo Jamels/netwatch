@@ -29,6 +29,14 @@ func RenderAuditText(rep transparency.AuditReport) string {
 			b.WriteString(fmt.Sprintf("                Evidence: %s\n", privacy.SanitizeTerminal(f.Evidence)))
 		}
 	}
+	if rep.Exposure.OverallPosture != "" {
+		b.WriteString(fmt.Sprintf("\nPrivacy Exposure Posture: %s [%s]\n",
+			privacy.SanitizeTerminal(rep.Exposure.OverallPosture), rep.Exposure.Level))
+		b.WriteString(fmt.Sprintf("  Summary:      %s\n", privacy.SanitizeTerminal(rep.Exposure.Summary)))
+		b.WriteString(fmt.Sprintf("  DNS:          %s\n", privacy.SanitizeTerminal(rep.Exposure.DNSVisibility)))
+		b.WriteString(fmt.Sprintf("  Transport:    %s\n", privacy.SanitizeTerminal(rep.Exposure.TransportVisibility)))
+		b.WriteString(fmt.Sprintf("  Intermediary: %s\n", privacy.SanitizeTerminal(rep.Exposure.IntermediaryStatus)))
+	}
 	b.WriteString("\nApproved Protocol Reachability:\n")
 	for _, p := range rep.Protocols {
 		b.WriteString(fmt.Sprintf("  %-14s %-18s :%-5d %-10s (%.1f ms) [%s]\n",
@@ -37,8 +45,12 @@ func RenderAuditText(rep transparency.AuditReport) string {
 	if len(rep.TLS) > 0 {
 		b.WriteString("\nTLS Certificate Inspection:\n")
 		for _, t := range rep.TLS {
-			b.WriteString(fmt.Sprintf("  %-24s verified=%-5v suspect=%-5v [%s] %s\n",
-				t.Target, t.ChainVerified, t.InterceptionSuspect, t.Level, privacy.SanitizeTerminal(t.Summary)))
+			cipher := ""
+			if t.CipherSuite != "" {
+				cipher = " (" + t.CipherSuite + ")"
+			}
+			b.WriteString(fmt.Sprintf("  %-24s verified=%-5v suspect=%-5v [%s] %s%s\n",
+				t.Target, t.ChainVerified, t.InterceptionSuspect, t.Level, privacy.SanitizeTerminal(t.Summary), privacy.SanitizeTerminal(cipher)))
 		}
 	}
 	return b.String()
@@ -51,7 +63,20 @@ func RenderAuditMarkdown(rep transparency.AuditReport) string {
 	b.WriteString(fmt.Sprintf("- **Audit ID:** `%s`\n", privacy.SanitizeMarkdown(rep.ID)))
 	b.WriteString(fmt.Sprintf("- **Timestamp:** %s\n", rep.Timestamp.UTC().Format("2006-01-02T15:04:05Z")))
 	b.WriteString(fmt.Sprintf("- **Network:** `%s` (`%s`)\n", privacy.SanitizeMarkdown(rep.NetworkLabel), privacy.SanitizeMarkdown(rep.InterfaceName)))
-	b.WriteString(fmt.Sprintf("- **Policy Fingerprint:** `%s`\n\n", rep.PolicyFingerprint))
+	b.WriteString(fmt.Sprintf("- **Policy Fingerprint:** `%s`\n", rep.PolicyFingerprint))
+	if rep.Exposure.OverallPosture != "" {
+		b.WriteString(fmt.Sprintf("- **Exposure Posture:** `%s` (`%s`)\n",
+			privacy.SanitizeMarkdown(rep.Exposure.OverallPosture), privacy.SanitizeMarkdown(string(rep.Exposure.Level))))
+	}
+	b.WriteString("\n")
+
+	if rep.Exposure.OverallPosture != "" {
+		b.WriteString("## Privacy Exposure & Operator Visibility\n\n")
+		b.WriteString(fmt.Sprintf("- **Summary:** %s\n", privacy.SanitizeMarkdown(rep.Exposure.Summary)))
+		b.WriteString(fmt.Sprintf("- **DNS Visibility:** %s\n", privacy.SanitizeMarkdown(rep.Exposure.DNSVisibility)))
+		b.WriteString(fmt.Sprintf("- **Transport Visibility:** %s\n", privacy.SanitizeMarkdown(rep.Exposure.TransportVisibility)))
+		b.WriteString(fmt.Sprintf("- **Intermediary Status:** %s\n\n", privacy.SanitizeMarkdown(rep.Exposure.IntermediaryStatus)))
+	}
 
 	b.WriteString("## Transparency Findings\n\n")
 	b.WriteString("| Level | Category | Finding | Detail |\n")
@@ -79,13 +104,21 @@ func RenderAuditMarkdown(rep transparency.AuditReport) string {
 	}
 	if len(rep.TLS) > 0 {
 		b.WriteString("\n## TLS Certificate Inspection\n\n")
-		b.WriteString("| Target | Verified | Suspect Interception | Issuer | Summary |\n")
-		b.WriteString("|--------|----------|----------------------|--------|---------|\n")
+		b.WriteString("| Target | Verified | Suspect Interception | TLS / Cipher | Issuer | Summary |\n")
+		b.WriteString("|--------|----------|----------------------|--------------|--------|---------|\n")
 		for _, t := range rep.TLS {
-			b.WriteString(fmt.Sprintf("| `%s` | %v | %v | %s | %s |\n",
+			tlsMeta := strings.TrimSpace(t.TLSVersion)
+			if t.CipherSuite != "" {
+				tlsMeta = strings.TrimSpace(tlsMeta + " / " + t.CipherSuite)
+			}
+			if tlsMeta == "" {
+				tlsMeta = "-"
+			}
+			b.WriteString(fmt.Sprintf("| `%s` | %v | %v | `%s` | %s | %s |\n",
 				privacy.SanitizeMarkdown(t.Target),
 				t.ChainVerified,
 				t.InterceptionSuspect,
+				privacy.SanitizeMarkdown(tlsMeta),
 				privacy.SanitizeMarkdown(t.Issuer),
 				privacy.SanitizeMarkdown(t.Summary),
 			))

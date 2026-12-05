@@ -128,3 +128,51 @@ func TestCompareAuditsDetectsPolicyChanges(t *testing.T) {
 		t.Fatalf("expected >= 4 policy diffs, got %+v", diffs)
 	}
 }
+
+func TestAssessExposureAndPostureDiff(t *testing.T) {
+	openRep := AuditReport{
+		PolicyFingerprint: "open1",
+		DNS:               DNSAuditResult{FilteringStatus: "none_observed", DoT853Reachable: "reachable", DoH443Reachable: "reachable"},
+		Protocols:         []ProtocolProbeResult{{Name: "HTTPS", Port: 443, Status: "reachable"}},
+		TLS:               []TLSCertAuditResult{{Target: "example.com:443", Reachable: true, ChainVerified: true}},
+	}
+	openRep.Exposure = assessExposure(openRep)
+	if openRep.Exposure.OverallPosture != "open_with_metadata_exposure" {
+		t.Fatalf("expected open_with_metadata_exposure, got %q", openRep.Exposure.OverallPosture)
+	}
+	if openRep.Exposure.Level != EvidenceTheoretical {
+		t.Fatalf("expected theoretical evidence level for open metadata exposure, got %q", openRep.Exposure.Level)
+	}
+
+	restrictedRep := AuditReport{
+		PolicyFingerprint: "rest1",
+		DNS:               DNSAuditResult{FilteringStatus: "suspected", DoT853Reachable: "timeout", DoH443Reachable: "reachable"},
+		Protocols:         []ProtocolProbeResult{{Name: "DNS-over-TLS", Port: 853, Status: "timeout"}},
+		TLS:               []TLSCertAuditResult{{Target: "example.com:443", Reachable: true, ChainVerified: true}},
+	}
+	restrictedRep.Exposure = assessExposure(restrictedRep)
+	if restrictedRep.Exposure.OverallPosture != "restricted" {
+		t.Fatalf("expected restricted posture, got %q", restrictedRep.Exposure.OverallPosture)
+	}
+
+	intermediaryRep := AuditReport{
+		PolicyFingerprint: "int1",
+		TLS:               []TLSCertAuditResult{{Target: "example.com:443", Reachable: true, InterceptionSuspect: true}},
+	}
+	intermediaryRep.Exposure = assessExposure(intermediaryRep)
+	if intermediaryRep.Exposure.OverallPosture != "intermediary_detected" {
+		t.Fatalf("expected intermediary_detected, got %q", intermediaryRep.Exposure.OverallPosture)
+	}
+
+	diffs := CompareAudits(openRep, restrictedRep)
+	foundPosture := false
+	for _, d := range diffs {
+		if strings.Contains(d, "Privacy exposure posture changed") {
+			foundPosture = true
+		}
+	}
+	if !foundPosture {
+		t.Fatalf("expected privacy exposure posture diff, got %+v", diffs)
+	}
+}
+

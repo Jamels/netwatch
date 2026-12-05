@@ -232,6 +232,13 @@ func (m *TransparencyModel) View() tea.View {
 
 		switch m.tab {
 		case 0:
+			if rep.Exposure.OverallPosture != "" {
+				bodyLines = append(bodyLines, th.Styles.SectionTitle.Render("PRIVACY EXPOSURE POSTURE"))
+				lvlBadge := formatEvidenceBadge(rep.Exposure.Level, th)
+				postureLine := lvlBadge + " " + th.Styles.ValuePrimary.Render(privacy.SanitizeTerminal(rep.Exposure.OverallPosture)+": ") +
+					th.Styles.ValueMuted.Render(TruncateCell(rep.Exposure.Summary, maxInt(16, innerW-28)))
+				bodyLines = append(bodyLines, TruncateStyled(postureLine, innerW), "")
+			}
 			bodyLines = append(bodyLines, th.Styles.SectionTitle.Render("TRANSPARENCY & OPERATOR VISIBILITY FINDINGS"))
 			for _, f := range rep.Findings {
 				lvlBadge := formatEvidenceBadge(f.Level, th)
@@ -267,8 +274,12 @@ func (m *TransparencyModel) View() tea.View {
 		case 2:
 			bodyLines = append(bodyLines, th.Styles.SectionTitle.Render("TLS CERTIFICATE INSPECTION"))
 			for _, t := range rep.TLS {
-				bodyLines = append(bodyLines, TruncateCell(fmt.Sprintf("  %-22s verified=%-5v suspect=%-5v [%s]",
-					t.Target, t.ChainVerified, t.InterceptionSuspect, t.Level), innerW))
+				cipher := ""
+				if t.CipherSuite != "" {
+					cipher = " " + t.CipherSuite
+				}
+				bodyLines = append(bodyLines, TruncateCell(fmt.Sprintf("  %-22s verified=%-5v suspect=%-5v [%s]%s",
+					t.Target, t.ChainVerified, t.InterceptionSuspect, t.Level, cipher), innerW))
 				bodyLines = append(bodyLines, th.Styles.ValueMuted.Render(TruncateCell("    "+t.Summary, innerW)))
 			}
 

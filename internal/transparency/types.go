@@ -59,6 +59,7 @@ type TLSCertAuditResult struct {
 	Target              string        `json:"target"`
 	Reachable           bool          `json:"reachable"`
 	TLSVersion          string        `json:"tls_version,omitempty"`
+	CipherSuite         string        `json:"cipher_suite,omitempty"`
 	ALPN                string        `json:"alpn,omitempty"`
 	Subject             string        `json:"subject,omitempty"`
 	Issuer              string        `json:"issuer,omitempty"`
@@ -92,6 +93,16 @@ type CaptivePortalResult struct {
 	Error           string        `json:"error,omitempty"`
 }
 
+// ExposureAssessment summarizes practical privacy exposure and epistemic operator visibility.
+type ExposureAssessment struct {
+	OverallPosture      string        `json:"overall_posture"` // open_with_metadata_exposure, restricted, intermediary_detected, captive_portal, unknown
+	DNSVisibility       string        `json:"dns_visibility"`
+	TransportVisibility string        `json:"transport_visibility"`
+	IntermediaryStatus  string        `json:"intermediary_status"`
+	Summary             string        `json:"summary"`
+	Level               EvidenceLevel `json:"level"`
+}
+
 // AuditReport is the complete, privacy-sanitizable network transparency assessment.
 type AuditReport struct {
 	ID                string                `json:"id"`
@@ -106,5 +117,6 @@ type AuditReport struct {
 	TLS               []TLSCertAuditResult  `json:"tls"`
 	Proxy             ProxyAuditResult      `json:"proxy"`
 	CaptivePortal     CaptivePortalResult   `json:"captive_portal"`
+	Exposure          ExposureAssessment    `json:"exposure"`
 	Findings          []Finding             `json:"findings"`
 }
