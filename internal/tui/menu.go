@@ -42,6 +42,7 @@ type MenuPreview struct {
 	RouterAlias   string
 	Connectivity  network.ConnectivityStatus
 	SessionCount  int
+	AuditCount    int
 	AliasCount    int
 }
 
@@ -55,15 +56,11 @@ type menuEntry struct {
 }
 
 var mainMenuEntries = []menuEntry{
-	{Num: "1", Action: MenuActionTransparency, Title: "Network Transparency Audit", Desc: "DNS filtering, protocol restrictions, TLS, proxy & captive check"},
-	{Num: "2", Action: MenuActionPolicies, Title: "Policy History & Compare", Desc: "Track policy changes over time & compare authorized networks"},
-	{Num: "3", Action: MenuActionSurvey, Title: "Start Building Survey", Desc: "Supporting Wi-Fi RF, AP/router ID, latency & room markers [M]"},
-	{Num: "4", Action: MenuActionMonitor, Title: "Live Monitor Dashboard", Desc: "Real-time connection, RF, gateway & latency telemetry [R]"},
-	{Num: "5", Action: MenuActionDemo, Title: "Run Synthetic Demo", Desc: "Guided multi-room walkthrough preview [SYNTHETIC DEMO]"},
-	{Num: "6", Action: MenuActionAliases, Title: "Manage AP & Router Aliases", Desc: "View, assign, edit, and remove friendly device names"},
-	{Num: "7", Action: MenuActionSessions, Title: "Browse & Replay Sessions", Desc: "Inspect recorded SQLite surveys and step through timelines"},
-	{Num: "8", Action: MenuActionDoctor, Title: "System Doctor & Capabilities", Desc: "Read-only OS, CoreWLAN/nl80211, OUI DB, UPnP & probe checks"},
-	{Num: "0", Action: MenuActionExit, Title: "Exit NetWatch", Desc: "Quit to terminal shell"},
+	{Num: "1", Action: MenuActionTransparency, Title: "Network Check", Desc: "Check DNS filtering, open ports, TLS, proxies, and portals"},
+	{Num: "2", Action: MenuActionMonitor, Title: "Live Monitor", Desc: "Watch live signal, latency, drops, and room surveys"},
+	{Num: "3", Action: MenuActionPolicies, Title: "Policy History", Desc: "Review past network checks and compare changes over time"},
+	{Num: "4", Action: MenuActionSessions, Title: "Recorded Sessions", Desc: "Browse and replay saved monitoring and survey sessions"},
+	{Num: "5", Action: MenuActionDoctor, Title: "System Check", Desc: "Check network adapters, permissions, and probe availability"},
 }
 
 // MenuOptions configures the persistent guided main menu.
@@ -79,7 +76,7 @@ type MenuOptions struct {
 	InitHeight  int
 }
 
-// MenuModel implements the persistent, guided numbered main menu for NetWatch.
+// MenuModel implements the persistent main menu for NetWatch.
 type MenuModel struct {
 	th          *theme.Theme
 	versionStr  string
@@ -171,30 +168,36 @@ func (m *MenuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "enter", "space":
 			m.action = mainMenuEntries[m.cursor].Action
 			return m, tea.Quit
-		case "1", "2", "3", "4", "5", "6", "7", "8", "0":
+		case "1", "2", "3", "4", "5":
 			for _, e := range mainMenuEntries {
 				if e.Num == key {
 					m.action = e.Action
 					return m, tea.Quit
 				}
 			}
-		case "q", "esc":
+		case "a":
+			m.action = MenuActionAliases
+			return m, tea.Quit
+		case "d":
+			m.action = MenuActionDemo
+			return m, tea.Quit
+		case "0", "q", "esc":
 			m.action = MenuActionExit
 			return m, tea.Quit
 		case "s":
 			m.privacyMode = !m.privacyMode
 			if m.privacyMode {
-				m.statusNote = "Screen-sharing privacy ON (live preview masked)"
+				m.statusNote = "Privacy mode on"
 			} else {
-				m.statusNote = "Screen-sharing privacy OFF (recordings still redacted)"
+				m.statusNote = "Privacy mode off"
 			}
 			return m, nil
 		case "u":
 			m.upnpEnabled = !m.upnpEnabled
 			if m.upnpEnabled {
-				m.statusNote = "Opt-in UPnP IGD router discovery enabled"
+				m.statusNote = "UPnP router discovery on"
 			} else {
-				m.statusNote = "Opt-in UPnP IGD router discovery disabled"
+				m.statusNote = "UPnP router discovery off"
 			}
 			return m, nil
 		case "?":
@@ -209,7 +212,7 @@ func (m *MenuModel) View() tea.View {
 	rendered := renderMenuView(m)
 	v := tea.NewView(rendered)
 	v.AltScreen = true
-	v.WindowTitle = "NetWatch — Main Menu"
+	v.WindowTitle = "NetWatch"
 	return v
 }
 
@@ -220,99 +223,129 @@ func renderMenuView(m *MenuModel) string {
 		return ""
 	}
 	if w < 64 || h < 18 {
-		msg := fmt.Sprintf("NETWATCH\nTerminal too small (%dx%d).\nResize to at least 80x24.", w, h)
+		msg := fmt.Sprintf("NetWatch\nTerminal too small (%dx%d).\nResize to at least 80x24.", w, h)
 		box := th.Styles.ModalBox.Width(minInt(w-2, 42)).Render(msg)
 		return ClampFrame(lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, box), w, h, th)
 	}
 
 	sep := th.Styles.ValueMuted.Render(strings.Repeat(th.Glyphs.Separator, w))
 
-	// Header
+	// Calm top bar
 	ver := m.versionStr
 	if ver == "" {
 		ver = "dev"
 	}
-	left1 := th.Styles.Wordmark.Render("NETWATCH") + "  " + th.Styles.ValueMuted.Render("Know your network.") + "  " + th.Styles.Header.Render(ver)
+	left1 := th.Styles.Wordmark.Render("NetWatch") + "  " + th.Styles.ValueMuted.Render("Know your network")
 	var badges []string
 	if m.privacyMode {
 		badges = append(badges, th.Styles.Warning.Render("[PRIVACY]"))
 	}
 	if m.upnpEnabled {
-		badges = append(badges, th.Styles.Secondary.Render("[UPNP]"))
+		badges = append(badges, th.Styles.Accent.Render("UPnP on"))
 	}
 	if m.rawStored {
-		badges = append(badges, th.Styles.Critical.Render("[RAW-DB]"))
+		badges = append(badges, th.Styles.Warning.Render("[RAW DB]"))
 	}
-	right1 := strings.Join(badges, " ")
-	if right1 == "" {
-		right1 = th.Styles.Healthy.Render("[RECORDINGS REDACTED]")
-	}
+	badges = append(badges, th.Styles.ValueMuted.Render(ver))
+	right1 := strings.Join(badges, "  ")
 	line1 := joinLeftRight(left1, right1, w)
 
-	// Connection preview bar
+	// Connection preview strip
 	connCard := renderMenuPreviewCard(m, w)
 
-	// Guided numbered menu panel
-	menuW := minInt(114, w)
-	innerW := maxInt(30, menuW-4)
+	// Primary workflows centered cleanly without heavy nested boxes
+	menuW := minInt(92, w-4)
 	var rows []string
-	rows = append(rows, th.Styles.SectionTitle.Render("SELECT WORKFLOW"))
 	rows = append(rows, "")
-	for i, e := range mainMenuEntries {
-		if e.Action == MenuActionExit && i > 0 {
-			rows = append(rows, "")
-		}
-		cursor := "  "
-		numStyle := th.Styles.KeyCap
-		titleStyle := th.Styles.ValuePrimary
-		descStyle := th.Styles.ValueMuted
-		if i == m.cursor {
-			cursor = "> "
-			numStyle = th.Styles.Secondary
-			titleStyle = th.Styles.Secondary
-		}
-		numTag := numStyle.Render("[" + e.Num + "]")
-		titleTxt := titleStyle.Render(fmt.Sprintf("%-27s", e.Title))
-		descMax := maxInt(10, innerW-36)
-		descTxt := descStyle.Render(TruncateCell(e.Desc, descMax))
-		line := cursor + numTag + " " + titleTxt + " " + descTxt
-		rows = append(rows, TruncateStyled(line, innerW))
+	rows = append(rows, th.Styles.SectionTitle.Render("START HERE"))
+	rows = append(rows, "")
+
+	cursorMark := "› "
+	if th.Glyphs.ASCII {
+		cursorMark = "> "
 	}
 
-	menuBox := th.Styles.PanelFocused.Width(menuW).Render(strings.Join(rows, "\n"))
+	for i, e := range mainMenuEntries {
+		prefix := "  "
+		numStyle := th.Styles.ValueMuted
+		titleStyle := th.Styles.Header
+		descStyle := th.Styles.ValueMuted
+		if i == m.cursor {
+			prefix = th.Styles.Accent.Render(cursorMark)
+			numStyle = th.Styles.Accent
+			titleStyle = th.Styles.ValuePrimary
+		}
+		numTag := numStyle.Render(e.Num)
+		titleTxt := titleStyle.Render(fmt.Sprintf("%-19s", e.Title))
+		descMax := maxInt(16, menuW-26)
+		descTxt := descStyle.Render(TruncateCell(e.Desc, descMax))
+		rows = append(rows, TruncateStyled(prefix+numTag+"  "+titleTxt+"  "+descTxt, menuW))
+		if h >= 26 && i < len(mainMenuEntries)-1 {
+			rows = append(rows, "")
+		}
+	}
+
+	// Secondary actions & privacy note
+	rows = append(rows, "")
+	rows = append(rows, th.Styles.ValueMuted.Render(strings.Repeat(th.Glyphs.Separator, minInt(menuW, 74))))
+	privHint := "Privacy off"
+	if m.privacyMode {
+		privHint = "Privacy on"
+	}
+	upnpHint := "UPnP off"
+	if m.upnpEnabled {
+		upnpHint = "UPnP on"
+	}
+	secRow := formatKeyHints([]HelpBinding{
+		{Key: "A", Desc: "Device names"},
+		{Key: "D", Desc: "Try demo"},
+		{Key: "S", Desc: privHint},
+		{Key: "U", Desc: upnpHint},
+	}, th)
+	rows = append(rows, TruncateStyled(secRow, menuW))
+	if !m.rawStored {
+		rows = append(rows, th.Styles.ValueMuted.Render("Saved checks and sessions redact network names and IPs by default."))
+	} else {
+		rows = append(rows, th.Styles.Warning.Render("Raw identifier storage enabled (--raw-identifiers)."))
+	}
+
+	menuBlock := strings.Join(rows, "\n")
 	if w > menuW+2 {
-		menuBox = lipgloss.PlaceHorizontal(w, lipgloss.Center, menuBox)
+		menuBlock = lipgloss.PlaceHorizontal(w, lipgloss.Center, lipgloss.NewStyle().Width(menuW).Render(menuBlock))
 	}
 
 	// Footer
-	footerKeys := th.Styles.KeyCap.Render("[1-8]") + th.Styles.KeyDesc.Render("Launch ") +
-		th.Styles.KeyCap.Render("[S]") + th.Styles.KeyDesc.Render("Privacy ") +
-		th.Styles.KeyCap.Render("[U]") + th.Styles.KeyDesc.Render("UPnP ") +
-		th.Styles.KeyCap.Render("[?]") + th.Styles.KeyDesc.Render("Help ") +
-		th.Styles.KeyCap.Render("[0/Q]") + th.Styles.KeyDesc.Render("Exit")
+	footerKeys := formatKeyHints([]HelpBinding{
+		{Key: "1-5", Desc: "Open"},
+		{Key: uiUpDown(th), Desc: "Move"},
+		{Key: "Enter", Desc: "Select"},
+		{Key: "?", Desc: "Help"},
+		{Key: "Q", Desc: "Quit"},
+	}, th)
 	rightFoot := ""
 	if m.statusNote != "" {
 		rightFoot = th.Styles.Accent.Render(TruncateCell(m.statusNote, maxInt(12, w/3)))
 	}
 	footer := sep + "\n" + joinLeftRight(footerKeys, rightFoot, w)
 
-	bodyParts := []string{line1, connCard, menuBox}
-	content := strings.Join(bodyParts, "\n")
-	usedH := lipgloss.Height(content) + lipgloss.Height(footer) + 1
+	body := line1 + "\n" + connCard + "\n" + menuBlock
+	usedH := lipgloss.Height(body) + lipgloss.Height(footer) + 1
 	if h > usedH {
-		content += strings.Repeat("\n", h-usedH)
+		body += strings.Repeat("\n", h-usedH)
 	}
-	full := content + "\n" + footer
+	full := body + "\n" + footer
 
 	if m.showHelp {
 		bindings := []HelpBinding{
-			{Key: "1 .. 8", Desc: "Launch numbered workflow immediately"},
-			{Key: "Up/Down / Enter", Desc: "Move selection and launch"},
-			{Key: "S", Desc: "Toggle Screen-Sharing Privacy Mode"},
-			{Key: "U", Desc: "Toggle opt-in read-only UPnP router discovery"},
+			{Key: "1 .. 5", Desc: "Open workflow directly"},
+			{Key: "Up / Down / Enter", Desc: "Select highlighted workflow"},
+			{Key: "A", Desc: "Manage friendly names for APs and routers"},
+			{Key: "D", Desc: "Try synthetic walkthrough demo"},
+			{Key: "S", Desc: "Toggle screen-sharing privacy mode"},
+			{Key: "U", Desc: "Toggle opt-in UPnP router model lookup"},
 			{Key: "0 / Q / Esc", Desc: "Exit NetWatch"},
 		}
-		modal := renderHelpModal(bindings, "MAIN MENU SHORTCUTS", w, th)
+		modal := renderHelpModal(bindings, "Keyboard Shortcuts", w, th)
 		full = renderModalOverlay(full, modal, w, h)
 	}
 	return ClampFrame(full, w, h, th)
@@ -324,8 +357,8 @@ func renderMenuPreviewCard(m *MenuModel, width int) string {
 	p := m.preview
 	if !p.Ready {
 		body := joinLeftRight(
-			th.Styles.SectionTitle.Render("CURRENT NETWORK"),
-			th.Styles.ValueMuted.Render("Checking interface & gateway..."),
+			th.Styles.ValuePrimary.Render("Current Network"),
+			th.Styles.ValueMuted.Render("Checking adapter and gateway..."),
 			innerW,
 		)
 		return th.Styles.Panel.Width(width).Render(body)
@@ -335,15 +368,15 @@ func renderMenuPreviewCard(m *MenuModel, width int) string {
 	if iface == "" {
 		iface = "-"
 	}
-	netPart := "WIRED " + iface
+	netPart := "Wired" + uiDot(th) + iface
 	if p.SSID != "" {
 		ssid := p.SSID
 		if m.privacyMode {
 			ssid = m.pseudo.SSID(ssid)
 		}
-		netPart = "SSID " + ssid
+		netPart = ssid
 		if p.Security != "" && p.Security != "Unknown" {
-			netPart += " [" + p.Security + "]"
+			netPart += uiDot(th) + p.Security
 		}
 	}
 
@@ -361,16 +394,16 @@ func renderMenuPreviewCard(m *MenuModel, width int) string {
 	}
 
 	connBadge := formatConnBadge(strings.ToUpper(string(p.Connectivity)), th)
-	metaRight := th.Styles.ValueMuted.Render(fmt.Sprintf("Sessions:%d  Aliases:%d", p.SessionCount, p.AliasCount)) + "  " + connBadge
+	counts := fmt.Sprintf("%d sessions%s%d checks", p.SessionCount, uiDot(th), p.AuditCount)
+	metaRight := th.Styles.ValueMuted.Render(counts) + "  " + connBadge
 
 	line1 := joinLeftRight(
-		th.Styles.SectionTitle.Render("CURRENT NETWORK")+"  "+th.Styles.ValuePrimary.Render(TruncateCell(netPart, maxInt(14, innerW/2))),
+		th.Styles.ValuePrimary.Render(TruncateCell(netPart, maxInt(14, innerW/2))),
 		metaRight,
 		innerW,
 	)
 	line2 := TruncateStyled(
-		th.Styles.Label.Render("ROUTER ")+th.Styles.Secondary.Render(TruncateCell(routerPart, maxInt(14, innerW-28)))+
-			th.Styles.ValueMuted.Render(dotSep(th)+"IF "+iface),
+		th.Styles.ValueMuted.Render("Router: "+TruncateCell(routerPart, maxInt(14, innerW-24))+uiDot(th)+iface),
 		innerW,
 	)
 	return th.Styles.Panel.Width(width).Render(line1 + "\n" + line2)

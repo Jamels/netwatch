@@ -128,7 +128,7 @@ func TestResponsiveDashboardAllSizesThemesAndAdversarialStrings(t *testing.T) {
 						if !strings.Contains(view, "too small") {
 							t.Fatalf("expected small terminal notice at %dx%d", sz[0], sz[1])
 						}
-					} else if !strings.Contains(view, "NETWATCH") {
+					} else if !strings.Contains(view, "NetWatch") {
 						t.Fatalf("expected NETWATCH header at %dx%d", sz[0], sz[1])
 					}
 					if strings.Contains(view, "evil") && strings.Contains(view, "\x1b]0;") {
@@ -241,7 +241,7 @@ func TestLiveIdentityPrivacyToggleIdentityAndAliasModals(t *testing.T) {
 	// Default live view shows actual identifiers, vendors, models, security, and aliases
 	liveView := m.View().Content
 	assertBounds(t, liveView, 120, 40, true)
-	for _, want := range []string{"HomeStudioWiFi", "00:15:6d:11:22:33", "Ubiquiti Inc [oui-db]", "WPA3 Personal", "192.168.50.1", "RT-AX88U [upnp-igd]", "Hallway Ceiling AP"} {
+	for _, want := range []string{"HomeStudioWiFi", "00:15:6d:11:22:33", "Ubiquiti Inc", "WPA3 Personal", "192.168.50.1", "ASUSTek RT-AX88U", "Hallway Ceiling AP"} {
 		if !strings.Contains(liveView, want) {
 			t.Fatalf("expected live view to contain %q\nview:\n%s", want, liveView)
 		}
@@ -285,7 +285,7 @@ func TestLiveIdentityPrivacyToggleIdentityAndAliasModals(t *testing.T) {
 	}
 	idView := m.View().Content
 	assertBounds(t, idView, 120, 40, true)
-	if !strings.Contains(idView, "NETWORK, ACCESS POINT & ROUTER IDENTITY") {
+	if !strings.Contains(idView, "Network & Hardware Details") {
 		t.Fatalf("missing identity modal header: %s", idView)
 	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -518,7 +518,7 @@ func TestMainMenuGuidedNumberedNavigationAndToggles(t *testing.T) {
 		menu.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
 		view := menu.View().Content
 		assertBounds(t, view, sz[0], sz[1], false)
-		for _, want := range []string{"SELECT WORKFLOW", "[1]", "[2]", "[8]", "[0]", "CorpWiFi"} {
+		for _, want := range []string{"START HERE", "1", "Network Check", "5", "System Check", "CorpWiFi"} {
 			if !strings.Contains(view, want) {
 				t.Fatalf("menu %dx%d missing %q", sz[0], sz[1], want)
 			}
@@ -544,10 +544,14 @@ func TestMainMenuGuidedNumberedNavigationAndToggles(t *testing.T) {
 		t.Fatal("expected UPnPEnabled=true after u")
 	}
 
-	// Numbered shortcut '6' launches Aliases, '1' launches Transparency
-	_, cmd := menu.Update(tea.KeyPressMsg{Code: '6', Text: "6"})
+	// Secondary shortcut 'a' launches Device Names, 'd' launches Demo, and '1' launches Network Check
+	_, cmd := menu.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
 	if cmd == nil || menu.Result() != MenuActionAliases {
-		t.Fatalf("expected MenuActionAliases on '6', got %v", menu.Result())
+		t.Fatalf("expected MenuActionAliases on 'a', got %v", menu.Result())
+	}
+	_, cmd = menu.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	if cmd == nil || menu.Result() != MenuActionDemo {
+		t.Fatalf("expected MenuActionDemo on 'd', got %v", menu.Result())
 	}
 	_, cmd = menu.Update(tea.KeyPressMsg{Code: '1', Text: "1"})
 	if cmd == nil || menu.Result() != MenuActionTransparency {
@@ -672,7 +676,7 @@ func TestDistributionAndSurveySummaryModal(t *testing.T) {
 	}
 	view := rm.View().Content
 	assertBounds(t, view, 100, 30, false)
-	for _, want := range []string{"RSSI QUALITY DISTRIBUTION", "LOCATION COVERAGE & HEALTH", "CROSS-METRIC CORRELATIONS", "Office"} {
+	for _, want := range []string{"SIGNAL QUALITY", "LOCATIONS", "CORRELATIONS", "Office"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected %q in distribution modal:\n%s", want, view)
 		}
@@ -714,7 +718,7 @@ func TestTransparencyAndPoliciesModels(t *testing.T) {
 	tm.Update(tm.Init()())
 	v := tm.View().Content
 	assertBounds(t, v, 110, 32, false)
-	for _, want := range []string{"NETWORK TRANSPARENCY", "CafeGuest", "[INFERRED]", "[THEORETICAL]", "POLICY CHANGES"} {
+	for _, want := range []string{"Network Check", "CafeGuest", "Inferred", "Theoretical", "CHANGES SINCE PREVIOUS CHECK"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("expected %q in TransparencyModel view:\n%s", want, v)
 		}
@@ -740,7 +744,7 @@ func TestTransparencyAndPoliciesModels(t *testing.T) {
 	pm.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	pmView := pm.View().Content
 	assertBounds(t, pmView, 110, 32, false)
-	if !strings.Contains(pmView, "COMPARATIVE POLICY DIFF") || !strings.Contains(pmView, "DNS filtering changed") {
+	if !strings.Contains(pmView, "COMPARISON (") || !strings.Contains(pmView, "DNS filtering changed") {
 		t.Fatalf("expected comparative policy diff in PoliciesModel:\n%s", pmView)
 	}
 }

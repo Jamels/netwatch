@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -348,3 +349,187 @@ func minInt(a, b int) int {
 	}
 	return b
 }
+
+// WrapText sanitizes terminal escape sequences and wraps text cleanly at word boundaries to fit maxWidth display cells.
+func WrapText(s string, width int) []string {
+	clean := privacy.SanitizeTerminal(s)
+	if width <= 0 {
+		return nil
+	}
+	if clean == "" {
+		return []string{""}
+	}
+	words := strings.Fields(clean)
+	if len(words) == 0 {
+		return []string{""}
+	}
+	var lines []string
+	cur := ""
+	for _, w := range words {
+		if lipgloss.Width(w) > width {
+			if cur != "" {
+				lines = append(lines, cur)
+				cur = ""
+			}
+			for lipgloss.Width(w) > width {
+				chunk := ansi.Truncate(w, width, "")
+				if chunk == "" {
+					break
+				}
+				lines = append(lines, chunk)
+				w = strings.TrimPrefix(w, chunk)
+			}
+			cur = w
+			continue
+		}
+		if cur == "" {
+			cur = w
+			continue
+		}
+		candidate := cur + " " + w
+		if lipgloss.Width(candidate) <= width {
+			cur = candidate
+		} else {
+			lines = append(lines, cur)
+			cur = w
+		}
+	}
+	if cur != "" {
+		lines = append(lines, cur)
+	}
+	return lines
+}
+
+func formatHumanDuration(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	sec := int(d.Round(time.Second).Seconds())
+	if sec < 60 {
+		return fmt.Sprintf("%ds", sec)
+	}
+	min := sec / 60
+	remSec := sec % 60
+	if min < 60 {
+		if remSec == 0 {
+			return fmt.Sprintf("%dm", min)
+		}
+		return fmt.Sprintf("%dm %ds", min, remSec)
+	}
+	hr := min / 60
+	remMin := min % 60
+	return fmt.Sprintf("%dh %02dm", hr, remMin)
+}
+
+func formatKeyHint(key, desc string, th *theme.Theme) string {
+	if desc == "" {
+		return th.Styles.KeyCap.Render(key)
+	}
+	return th.Styles.KeyCap.Render(key) + " " + th.Styles.KeyDesc.Render(desc)
+}
+
+func formatKeyHints(hints []HelpBinding, th *theme.Theme) string {
+	parts := make([]string, 0, len(hints))
+	for _, h := range hints {
+		parts = append(parts, formatKeyHint(h.Key, h.Desc, th))
+	}
+	return strings.Join(parts, "  ")
+}
+
+func uiDot(th *theme.Theme) string {
+	if th != nil && th.Glyphs.ASCII {
+		return " | "
+	}
+	return " · "
+}
+
+func uiBullet(th *theme.Theme) string {
+	if th != nil && th.Glyphs.ASCII {
+		return "*"
+	}
+	return "•"
+}
+
+func uiUpDown(th *theme.Theme) string {
+	if th != nil && th.Glyphs.ASCII {
+		return "Up/Down"
+	}
+	return "↑/↓"
+}
+
+func uiLeftRight(th *theme.Theme) string {
+	if th != nil && th.Glyphs.ASCII {
+		return "<-/->"
+	}
+	return "←/→"
+}
+
+func uiArrow(th *theme.Theme) string {
+	if th != nil && th.Glyphs.ASCII {
+		return "->"
+	}
+	return "→"
+}
+
+func formatFilteringStatus(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "none_observed":
+		return "None detected"
+	case "suspected":
+		return "Suspected"
+	case "unknown", "":
+		return "Unknown"
+	default:
+		return privacy.SanitizeTerminal(raw)
+	}
+}
+
+func formatExposurePosture(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "open_with_metadata_exposure":
+		return "Open (standard metadata visible)"
+	case "restricted":
+		return "Restrictions detected"
+	case "intermediary_detected":
+		return "Proxy or TLS intermediary indicators"
+	case "captive_portal":
+		return "Captive portal detected"
+	case "unknown", "":
+		return "Unknown"
+	default:
+		return privacy.SanitizeTerminal(raw)
+	}
+}
+
+func formatProtocolStatus(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "reachable":
+		return "Reachable"
+	case "timeout", "blocked_or_timeout":
+		return "Timed out"
+	case "refused":
+		return "Refused"
+	case "error":
+		return "Error"
+	case "unknown", "":
+		return "Unknown"
+	default:
+		return privacy.SanitizeTerminal(raw)
+	}
+}
+
+func formatHealthStatus(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "healthy", "":
+		return "Healthy"
+	case "degraded":
+		return "Degraded"
+	case "weak_coverage":
+		return "Weak coverage"
+	case "unstable":
+		return "Unstable"
+	default:
+		return privacy.SanitizeTerminal(raw)
+	}
+}
+

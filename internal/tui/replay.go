@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -151,7 +150,7 @@ func (m *ReplayModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.modal = modalNone
 		m.expErr = ""
-		m.statusNote = "Exported -> " + msg.path
+		m.statusNote = "Saved " + msg.path
 		return m, nil
 
 	case tea.KeyPressMsg:
@@ -222,7 +221,7 @@ func (m *ReplayModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch key {
-	case "q":
+	case "q", "esc":
 		return m, tea.Quit
 	case "?":
 		m.modal = modalHelp
@@ -371,22 +370,14 @@ func (m *ReplayModel) snapshot() dashboardSnapshot {
 		}
 	}
 
-	filtName := m.locFilters[m.locFiltIdx]
-	if filtName == "" {
-		filtName = "ALL"
-	}
-	playState := "PAUSED"
-	if m.playing {
-		playState = "PLAYING"
-	}
-	notice := fmt.Sprintf("REPLAY %s %.1fx | %d/%d | FILTER:%s",
-		playState, replaySpeeds[m.speedIdx], m.cursor+minInt(1, len(m.filtered)), len(m.filtered), filtName)
-	if m.statusNote != "" {
-		notice = m.statusNote + " | " + notice
-	}
-
 	return dashboardSnapshot{
 		Mode:          network.SessionMode("replay"),
+		IsReplay:      true,
+		Playing:       m.playing,
+		ReplaySpeed:   replaySpeeds[m.speedIdx],
+		ReplayPos:     m.cursor + minInt(1, len(m.filtered)),
+		ReplayTotal:   len(m.filtered),
+		ReplayFilter:  m.locFilters[m.locFiltIdx],
 		SessionID:     m.data.Session.ID,
 		SessionName:   m.data.Session.Name,
 		IsDemo:        m.data.Session.IsDemo,
@@ -401,7 +392,7 @@ func (m *ReplayModel) snapshot() dashboardSnapshot {
 		Events:        evs,
 		Locations:     m.locFilters[1:],
 		ActiveSeries:  m.activeSeries,
-		StatusNotice:  notice,
+		StatusNotice:  m.statusNote,
 		WarningNotice: m.warningNote,
 	}
 }
@@ -419,7 +410,7 @@ func (m *ReplayModel) View() tea.View {
 		case modalDistribution:
 			modalStr = renderDistributionModal(snap, m.width, m.height, m.th)
 		case modalHelp:
-			modalStr = renderHelpModal(ReplayHelpBindings(), "REPLAY KEYBOARD SHORTCUTS", m.width, m.th)
+			modalStr = renderHelpModal(ReplayHelpBindings(), "Replay Shortcuts", m.width, m.th)
 		}
 		rendered = ClampFrame(renderModalOverlay(rendered, modalStr, m.width, m.height), m.width, m.height, m.th)
 	}

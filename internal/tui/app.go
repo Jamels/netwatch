@@ -215,6 +215,9 @@ func (m *DashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case sampleUpdateMsg:
 		u := sampling.SampleUpdate(msg)
+		if m.currentStored != nil && len(m.samples) > 0 && u.Stored.Seq == m.currentStored.Seq && m.samples[len(m.samples)-1].Seq == u.Stored.Seq {
+			return m, waitLiveUpdateCmd(m.engine)
+		}
 		liveCopy := u.Live
 		storedCopy := u.Stored
 		m.currentLive = &liveCopy
@@ -235,6 +238,12 @@ func (m *DashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case eventMsg:
 		ev := network.Event(msg)
+		if len(m.events) > 0 {
+			prev := m.events[len(m.events)-1]
+			if prev.ElapsedMs == ev.ElapsedMs && prev.Type == ev.Type && prev.Message == ev.Message {
+				return m, waitEventCmd(m.engine)
+			}
+		}
 		m.events = append(m.events, ev)
 		if len(m.events) > 500 {
 			m.events = m.events[len(m.events)-500:]
@@ -253,7 +262,7 @@ func (m *DashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.modal = modalNone
 		m.expErr = ""
 		m.warningNote = ""
-		m.statusNote = "Exported -> " + msg.path
+		m.statusNote = "Saved " + msg.path
 		return m, nil
 
 	case aliasSavedMsg:
@@ -266,7 +275,7 @@ func (m *DashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.aliasInput.Reset()
 		m.aliasInput.Blur()
 		m.warningNote = ""
-		m.statusNote = fmt.Sprintf("Alias saved (%s -> %s)", msg.kind, msg.alias)
+		m.statusNote = "Saved name: " + msg.alias
 		m.refreshAliasRows()
 		// Immediately reflect on in-memory live sample too so UI updates before next tick
 		if m.currentLive != nil {
@@ -284,7 +293,7 @@ func (m *DashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.aliasErr = ""
-		m.statusNote = "Removed alias: " + msg.key
+		m.statusNote = "Removed device name"
 		m.refreshAliasRows()
 		return m, nil
 
@@ -482,7 +491,7 @@ func (m *DashboardModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	// Normal dashboard keys
 	switch key {
-	case "q":
+	case "q", "esc":
 		m.cleanupRecording()
 		return m, tea.Quit
 	case "s":
@@ -515,9 +524,9 @@ func (m *DashboardModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.engine.SetPaused(m.paused)
 		}
 		if m.paused {
-			m.statusNote = "Sampling paused"
+			m.statusNote = "Paused"
 		} else {
-			m.statusNote = "Sampling resumed"
+			m.statusNote = "Resumed"
 		}
 		return m, nil
 	case "r":
@@ -548,20 +557,20 @@ func (m *DashboardModel) togglePrivacyMode() {
 		if m.currentStored != nil {
 			m.current = m.currentStored
 		}
-		m.statusNote = "Privacy mode ON (screen-share safe)"
+		m.statusNote = "Privacy mode on"
 		m.warningNote = ""
 	} else {
 		if m.currentLive != nil {
 			m.current = m.currentLive
 		}
-		m.statusNote = "Privacy mode OFF (local view; recordings stay redacted)"
+		m.statusNote = "Privacy mode off"
 		m.warningNote = ""
 	}
 }
 
 func (m *DashboardModel) openAliasModal() (tea.Model, tea.Cmd) {
 	if m.privacyMode {
-		m.warningNote = "Disable privacy mode [S] before editing raw device aliases"
+		m.warningNote = "Turn off privacy mode [S] before naming devices"
 		return m, nil
 	}
 	m.refreshAliasRows()
@@ -669,11 +678,11 @@ func (m *DashboardModel) toggleRecording() {
 	if m.recording {
 		m.cleanupRecording()
 		m.recording = false
-		m.statusNote = "Recording stopped (" + m.sessID + ")"
+		m.statusNote = "Recording stopped"
 		return
 	}
 	if m.recCB.StartRecording == nil {
-		m.warningNote = "SQLite recorder unavailable in current mode"
+		m.warningNote = "Recording unavailable in this mode"
 		return
 	}
 	name := m.sessName
@@ -682,7 +691,7 @@ func (m *DashboardModel) toggleRecording() {
 	}
 	id, onSample, onEvent, onMark, err := m.recCB.StartRecording(name)
 	if err != nil {
-		m.warningNote = "Failed starting recording: " + err.Error()
+		m.warningNote = "Could not start recording: " + err.Error()
 		return
 	}
 	m.sessID = id
@@ -693,7 +702,7 @@ func (m *DashboardModel) toggleRecording() {
 		m.engine.SetHandlers(onSample, onEvent, onMark)
 		m.engine.SetRecording(true, id)
 	}
-	m.statusNote = "Recording started: " + id
+	m.statusNote = "Recording started"
 	m.warningNote = ""
 }
 
@@ -808,12 +817,12 @@ func (m *DashboardModel) View() tea.View {
 			apTarget, routerTarget := m.aliasTargets()
 			modalStr = renderAliasModal(m.aliasInput, m.aliasKindIdx, apTarget, routerTarget, m.aliasRows, m.aliasSelIdx, m.aliasErr, m.width, m.th)
 		case modalHelp:
-			modalStr = renderHelpModal(DashboardHelpBindings(), "NETWATCH KEYBOARD SHORTCUTS", m.width, m.th)
+			modalStr = renderHelpModal(DashboardHelpBindings(), "Keyboard Shortcuts", m.width, m.th)
 		}
 		rendered = ClampFrame(renderModalOverlay(rendered, modalStr, m.width, m.height), m.width, m.height, m.th)
 	}
 	v := tea.NewView(rendered)
 	v.AltScreen = true
-	v.WindowTitle = fmt.Sprintf("NetWatch — %s", strings.ToUpper(string(m.mode)))
+	v.WindowTitle = fmt.Sprintf("NetWatch — %s", friendlyModeName(m.mode, false))
 	return v
 }

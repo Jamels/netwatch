@@ -58,6 +58,7 @@ type AliasManagerModel struct {
 	nameInput   textinput.Model
 	errMsg      string
 	statusNote  string
+	modified    bool
 	width       int
 	height      int
 }
@@ -85,6 +86,8 @@ func NewAliasManagerModel(opts AliasManagerOptions) *AliasManagerModel {
 	m.rebuildRows()
 	return m
 }
+
+func (m *AliasManagerModel) Modified() bool { return m.modified }
 
 func (m *AliasManagerModel) rebuildRows() {
 	m.rows = m.rows[:0]
@@ -174,7 +177,7 @@ func (m *AliasManagerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.errMsg = ""
 				return m, m.nameInput.Focus()
 			}
-			m.errMsg = "No active AP or Router detected; press [N] to add manually"
+			m.errMsg = "No active AP or router detected; press N to add manually"
 			return m, nil
 		case "enter", "e":
 			if len(m.rows) == 0 {
@@ -202,8 +205,9 @@ func (m *AliasManagerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				delete(m.aliases.Routers, row.Key)
 			}
 			m.rebuildRows()
+			m.modified = true
 			m.errMsg = ""
-			m.statusNote = "Removed alias for " + row.Key
+			m.statusNote = "Removed " + row.Alias
 			return m, nil
 		}
 	}
@@ -259,7 +263,7 @@ func (m *AliasManagerModel) handleEditKey(msg tea.KeyPressMsg) (tea.Model, tea.C
 		if key == "enter" {
 			k := strings.TrimSpace(m.keyInput.Value())
 			if k == "" {
-				m.errMsg = "device MAC or IP cannot be empty"
+				m.errMsg = "Device MAC or IP cannot be empty"
 				return m, nil
 			}
 			m.errMsg = ""
@@ -276,11 +280,11 @@ func (m *AliasManagerModel) handleEditKey(msg tea.KeyPressMsg) (tea.Model, tea.C
 			targetKey := strings.TrimSpace(m.keyInput.Value())
 			alias := strings.TrimSpace(m.nameInput.Value())
 			if alias == "" {
-				m.errMsg = "alias name cannot be empty"
+				m.errMsg = "Name cannot be empty"
 				return m, nil
 			}
 			if m.saveFn == nil {
-				m.errMsg = "alias saving unavailable"
+				m.errMsg = "Saving unavailable"
 				return m, nil
 			}
 			if err := m.saveFn(m.editKind, targetKey, alias); err != nil {
@@ -299,10 +303,11 @@ func (m *AliasManagerModel) handleEditKey(msg tea.KeyPressMsg) (tea.Model, tea.C
 				m.aliases.Routers[strings.ToLower(targetKey)] = alias
 			}
 			m.rebuildRows()
+			m.modified = true
 			m.step = aliasStepNone
 			m.errMsg = ""
 			m.nameInput.Blur()
-			m.statusNote = fmt.Sprintf("Saved %s alias: %s -> %s", m.editKind, targetKey, alias)
+			m.statusNote = "Saved " + alias
 			return m, nil
 		}
 		var cmd tea.Cmd
@@ -319,61 +324,74 @@ func (m *AliasManagerModel) View() tea.View {
 		return tea.NewView("")
 	}
 	if w < 64 || h < 18 {
-		msg := fmt.Sprintf("NETWATCH ALIASES\nTerminal too small (%dx%d).", w, h)
+		msg := fmt.Sprintf("NetWatch - Device Names\nTerminal too small (%dx%d).", w, h)
 		return tea.NewView(ClampFrame(lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, th.Styles.ModalBox.Width(minInt(w-2, 42)).Render(msg)), w, h, th))
 	}
 
 	sep := th.Styles.ValueMuted.Render(strings.Repeat(th.Glyphs.Separator, w))
 	head := joinLeftRight(
-		th.Styles.Wordmark.Render("NETWATCH")+"  "+th.Styles.HeaderMode.Render("ALIAS MANAGER"),
-		th.Styles.ValueMuted.Render("Stored locally (0600); hidden in redacted exports"),
+		th.Styles.Wordmark.Render("NetWatch")+"  "+th.Styles.HeaderMode.Render("Device Names"),
+		th.Styles.ValueMuted.Render("Stored locally; hidden in redacted exports"),
 		w,
 	)
 
 	var detParts []string
 	if m.detectedAP != "" {
-		detParts = append(detParts, "Detected AP: "+m.detectedAP)
+		detParts = append(detParts, "Current AP: "+m.detectedAP)
 	}
 	if m.detectedRouter != "" {
-		detParts = append(detParts, "Detected Router: "+m.detectedRouter)
+		detParts = append(detParts, "Current Router: "+m.detectedRouter)
 	}
-	detLine := th.Styles.ValueMuted.Render("No active AP/Router detected on host.")
+	detLine := th.Styles.ValueMuted.Render("No active AP or router detected on this connection.")
 	if len(detParts) > 0 {
-		detLine = th.Styles.Secondary.Render(TruncateCell(strings.Join(detParts, dotSep(th)), w))
+		detLine = th.Styles.ValueMuted.Render(TruncateCell(strings.Join(detParts, uiDot(th)), w))
 	}
 
 	innerW := maxInt(30, w-4)
 	var listLines []string
-	listLines = append(listLines, th.Styles.SectionTitle.Render(fmt.Sprintf("CONFIGURED AP & ROUTER ALIASES (%d)", len(m.rows))))
-	listLines = append(listLines, "")
 	if len(m.rows) == 0 {
-		listLines = append(listLines, th.Styles.ValueMuted.Render("No aliases configured yet. Press [N] to add one or [A] for detected device."))
+		listLines = append(listLines, th.Styles.ValuePrimary.Render("No saved device names yet."))
+		listLines = append(listLines, th.Styles.ValueMuted.Render("Press N to add a device, or A to name the current AP or router."))
 	} else {
-		listLines = append(listLines, th.Styles.Label.Render(fmt.Sprintf("  %-8s %-22s %s", "TYPE", "IDENTIFIER (MAC / IP)", "FRIENDLY ALIAS")))
+		listLines = append(listLines, th.Styles.Label.Render(fmt.Sprintf("  %-8s %-22s %s", "TYPE", "IDENTIFIER (MAC / IP)", "NAME")))
 		maxRows := maxInt(4, h-12)
 		start := 0
 		if m.cursor >= maxRows {
 			start = m.cursor - maxRows + 1
 		}
+		cursorMark := "> "
+		if !th.Glyphs.ASCII {
+			cursorMark = "› "
+		}
 		for i := start; i < len(m.rows) && i < start+maxRows; i++ {
 			r := m.rows[i]
 			prefix := "  "
-			style := th.Styles.ValuePrimary
+			style := th.Styles.Header
 			if i == m.cursor {
-				prefix = "> "
-				style = th.Styles.Secondary
+				prefix = cursorMark
+				style = th.Styles.ValuePrimary
 			}
-			rowStr := fmt.Sprintf("%-8s %-22s %s", strings.ToUpper(r.Kind), TruncateCell(r.Key, 22), TruncateCell(r.Alias, maxInt(10, innerW-36)))
-			listLines = append(listLines, TruncateStyled(style.Render(prefix+rowStr), innerW))
+			kindLbl := "AP"
+			if r.Kind == "router" {
+				kindLbl = "Router"
+			}
+			rowStr := fmt.Sprintf("%-8s %-22s %s", kindLbl, TruncateCell(r.Key, 22), TruncateCell(r.Alias, maxInt(10, innerW-36)))
+			if i == m.cursor {
+				listLines = append(listLines, TruncateStyled(th.Styles.Accent.Render(prefix)+style.Render(rowStr), innerW))
+			} else {
+				listLines = append(listLines, TruncateStyled(style.Render(prefix+rowStr), innerW))
+			}
 		}
 	}
-	panel := th.Styles.PanelFocused.Width(w).Render(strings.Join(listLines, "\n"))
+	panel := th.Styles.Panel.Width(w).Render(strings.Join(listLines, "\n"))
 
-	footerKeys := th.Styles.KeyCap.Render("[N]") + th.Styles.KeyDesc.Render("New ") +
-		th.Styles.KeyCap.Render("[A]") + th.Styles.KeyDesc.Render("Detected ") +
-		th.Styles.KeyCap.Render("[Enter]") + th.Styles.KeyDesc.Render("Edit ") +
-		th.Styles.KeyCap.Render("[D]") + th.Styles.KeyDesc.Render("Delete ") +
-		th.Styles.KeyCap.Render("[Esc/Q]") + th.Styles.KeyDesc.Render("Menu")
+	footerKeys := formatKeyHints([]HelpBinding{
+		{Key: "N", Desc: "New"},
+		{Key: "A", Desc: "Current device"},
+		{Key: "Enter", Desc: "Edit"},
+		{Key: "D", Desc: "Delete"},
+		{Key: "Esc", Desc: "Back"},
+	}, th)
 	rightFoot := ""
 	if m.errMsg != "" {
 		rightFoot = th.Styles.Critical.Render(TruncateCell(m.errMsg, maxInt(12, w/3)))
@@ -393,42 +411,55 @@ func (m *AliasManagerModel) View() tea.View {
 		boxW := minInt(66, maxInt(42, w-6))
 		bInner := boxW - 6
 		var mb strings.Builder
-		mb.WriteString(th.Styles.Wordmark.Render("CONFIGURE DEVICE ALIAS") + "\n\n")
+		mb.WriteString(th.Styles.Wordmark.Render("Name Device") + "\n\n")
 		if m.step == aliasStepChooseKind {
-			mb.WriteString(th.Styles.SectionTitle.Render("SELECT DEVICE TYPE (Left/Right or 1/2):") + "\n\n")
-			apTag := th.Styles.ValueMuted.Render(" [1] Access Point (BSSID) ")
-			rtTag := th.Styles.ValueMuted.Render(" [2] Router / Gateway ")
+			mb.WriteString(th.Styles.SectionTitle.Render("DEVICE TYPE") + "\n\n")
+			apTag := th.Styles.ValueMuted.Render(" 1 Access Point (BSSID) ")
+			rtTag := th.Styles.ValueMuted.Render(" 2 Router / Gateway ")
 			if m.editKind == "ap" {
-				apTag = th.Styles.Secondary.Render("[1] ACCESS POINT (BSSID)")
+				apTag = th.Styles.Accent.Render("[1 Access Point (BSSID)]")
 			} else {
-				rtTag = th.Styles.Secondary.Render("[2] ROUTER / GATEWAY")
+				rtTag = th.Styles.Accent.Render("[2 Router / Gateway]")
 			}
 			mb.WriteString(apTag + "  " + rtTag + "\n\n")
-			mb.WriteString(th.Styles.KeyCap.Render("[Enter]") + " " + th.Styles.KeyDesc.Render("Next") + "  " + th.Styles.KeyCap.Render("[Esc]") + " " + th.Styles.KeyDesc.Render("Cancel"))
+			mb.WriteString(formatKeyHints([]HelpBinding{
+				{Key: "Enter", Desc: "Next"},
+				{Key: "Esc", Desc: "Cancel"},
+			}, th))
 		} else if m.step == aliasStepEnterKey {
 			m.keyInput.SetWidth(maxInt(20, bInner-4))
-			mb.WriteString(th.Styles.Label.Render("TYPE: ") + th.Styles.Secondary.Render(strings.ToUpper(m.editKind)) + "\n\n")
-			mb.WriteString(th.Styles.SectionTitle.Render("DEVICE MAC OR GATEWAY IP:") + "\n")
+			kindLbl := "Access Point"
+			if m.editKind == "router" {
+				kindLbl = "Router"
+			}
+			mb.WriteString(th.Styles.Label.Render("Type: ") + th.Styles.ValuePrimary.Render(kindLbl) + "\n\n")
+			mb.WriteString(th.Styles.SectionTitle.Render("MAC ADDRESS OR GATEWAY IP") + "\n")
 			mb.WriteString(m.keyInput.View() + "\n")
 			if m.errMsg != "" {
-				mb.WriteString("\n" + th.Styles.Critical.Render("ERROR: "+TruncateCell(m.errMsg, bInner)) + "\n")
+				mb.WriteString("\n" + th.Styles.Critical.Render("Error: "+TruncateCell(m.errMsg, bInner-7)) + "\n")
 			}
-			mb.WriteString("\n" + th.Styles.KeyCap.Render("[Enter]") + " " + th.Styles.KeyDesc.Render("Next") + "  " + th.Styles.KeyCap.Render("[Esc]") + " " + th.Styles.KeyDesc.Render("Cancel"))
+			mb.WriteString("\n" + formatKeyHints([]HelpBinding{
+				{Key: "Enter", Desc: "Next"},
+				{Key: "Esc", Desc: "Cancel"},
+			}, th))
 		} else {
 			m.nameInput.SetWidth(maxInt(20, bInner-4))
-			mb.WriteString(th.Styles.Label.Render("TARGET: ") + th.Styles.ValuePrimary.Render(strings.ToUpper(m.editKind)+" "+TruncateCell(m.keyInput.Value(), maxInt(10, bInner-16))) + "\n\n")
-			mb.WriteString(th.Styles.SectionTitle.Render("FRIENDLY NAME:") + "\n")
+			mb.WriteString(th.Styles.Label.Render("Device: ") + th.Styles.ValuePrimary.Render(TruncateCell(m.keyInput.Value(), maxInt(10, bInner-10))) + "\n\n")
+			mb.WriteString(th.Styles.SectionTitle.Render("FRIENDLY NAME") + "\n")
 			mb.WriteString(m.nameInput.View() + "\n")
 			if m.errMsg != "" {
-				mb.WriteString("\n" + th.Styles.Critical.Render("ERROR: "+TruncateCell(m.errMsg, bInner)) + "\n")
+				mb.WriteString("\n" + th.Styles.Critical.Render("Error: "+TruncateCell(m.errMsg, bInner-7)) + "\n")
 			}
-			mb.WriteString("\n" + th.Styles.KeyCap.Render("[Enter]") + " " + th.Styles.KeyDesc.Render("Save") + "  " + th.Styles.KeyCap.Render("[Esc]") + " " + th.Styles.KeyDesc.Render("Cancel"))
+			mb.WriteString("\n" + formatKeyHints([]HelpBinding{
+				{Key: "Enter", Desc: "Save"},
+				{Key: "Esc", Desc: "Cancel"},
+			}, th))
 		}
 		full = renderModalOverlay(full, th.Styles.ModalBox.Width(boxW).Render(mb.String()), w, h)
 	}
 
 	v := tea.NewView(ClampFrame(full, w, h, th))
 	v.AltScreen = true
-	v.WindowTitle = "NetWatch — Alias Manager"
+	v.WindowTitle = "NetWatch — Device Names"
 	return v
 }

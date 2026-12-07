@@ -25,7 +25,22 @@ const (
 )
 
 var exportFormats = []string{"markdown", "csv", "json", "bundle"}
-var aliasKinds = []string{"Access Point", "Router / GW", "Saved Aliases"}
+var aliasKinds = []string{"Access Point", "Router", "Saved"}
+
+func exportFormatDesc(fmtName string) string {
+	switch fmtName {
+	case "markdown":
+		return "Portable Markdown report with tables and observations"
+	case "csv":
+		return "Per-sample telemetry spreadsheet (RFC 4180 CSV)"
+	case "json":
+		return "Full structured session metrics and events (JSON)"
+	case "bundle":
+		return "Folder with report.md, CSV, JSON, and SVG charts"
+	default:
+		return ""
+	}
+}
 
 func newThemedTextInput(placeholder string, th *theme.Theme) textinput.Model {
 	ti := textinput.New()
@@ -34,7 +49,7 @@ func newThemedTextInput(placeholder string, th *theme.Theme) textinput.Model {
 	ti.SetWidth(36)
 	s := textinput.DefaultStyles(!th.Palette.IsLight)
 	if !th.NoColor {
-		s.Focused.Prompt = th.Styles.Secondary
+		s.Focused.Prompt = th.Styles.Accent
 		s.Focused.Text = th.Styles.ValuePrimary
 		s.Focused.Placeholder = th.Styles.ValueMuted
 	}
@@ -43,7 +58,6 @@ func newThemedTextInput(placeholder string, th *theme.Theme) textinput.Model {
 }
 
 func renderModalOverlay(base string, modal string, width, height int) string {
-	// Place modal cleanly centered within width x height.
 	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, modal)
 }
 
@@ -53,53 +67,60 @@ func renderLocationModal(ti textinput.Model, recent []string, selectedIdx int, w
 	ti.SetWidth(maxInt(16, innerW-4))
 
 	var b strings.Builder
-	b.WriteString(th.Styles.Wordmark.Render("MARK PHYSICAL LOCATION") + "\n")
-	b.WriteString(th.Styles.ValueMuted.Render("Sampling continues uninterrupted in background.") + "\n\n")
+	b.WriteString(th.Styles.Wordmark.Render("Mark Location") + "\n")
+	b.WriteString(th.Styles.ValueMuted.Render("Recording continues in the background.") + "\n\n")
 	b.WriteString(ti.View() + "\n")
 	if len(recent) > 0 {
-		b.WriteString("\n" + th.Styles.SectionTitle.Render("RECENT / QUICK LABELS (Up/Down + Enter if blank)") + "\n")
+		b.WriteString("\n" + th.Styles.SectionTitle.Render("RECENT LOCATIONS") + "\n")
 		for i, lbl := range recent {
 			prefix := "  "
 			line := TruncateCell(lbl, innerW-4)
 			if i == selectedIdx {
 				prefix = "> "
-				b.WriteString(th.Styles.Secondary.Render(prefix+line) + "\n")
+				b.WriteString(th.Styles.Accent.Render(prefix+line) + "\n")
 			} else {
 				b.WriteString(th.Styles.ValueMuted.Render(prefix+line) + "\n")
 			}
 		}
 	}
-	b.WriteString("\n" + th.Styles.KeyCap.Render("[Enter]") + " " + th.Styles.KeyDesc.Render("Confirm") + "  " +
-		th.Styles.KeyCap.Render("[Esc]") + " " + th.Styles.KeyDesc.Render("Cancel"))
+	b.WriteString("\n" + formatKeyHints([]HelpBinding{
+		{Key: "Enter", Desc: "Save"},
+		{Key: "Esc", Desc: "Cancel"},
+	}, th))
 
 	return th.Styles.ModalBox.Width(boxW).Render(b.String())
 }
 
 func renderExportModal(ti textinput.Model, fmtIdx int, errMsg string, width int, th *theme.Theme) string {
-	boxW := minInt(64, maxInt(40, width-6))
+	boxW := minInt(66, maxInt(42, width-6))
 	innerW := boxW - 6
 	ti.SetWidth(maxInt(20, innerW-4))
 
 	var b strings.Builder
-	b.WriteString(th.Styles.Wordmark.Render("EXPORT SESSION REPORT") + "\n\n")
-	b.WriteString(th.Styles.SectionTitle.Render("FORMAT (Left/Right or Tab to switch):") + "\n")
+	b.WriteString(th.Styles.Wordmark.Render("Export Report") + "\n\n")
+	b.WriteString(th.Styles.SectionTitle.Render("FORMAT") + "\n")
 	var tabs []string
 	for i, f := range exportFormats {
 		if i == fmtIdx {
-			tabs = append(tabs, th.Styles.Secondary.Render("["+strings.ToUpper(f)+"]"))
+			tabs = append(tabs, th.Styles.Accent.Render("["+strings.ToUpper(f)+"]"))
 		} else {
 			tabs = append(tabs, th.Styles.ValueMuted.Render(" "+f+" "))
 		}
 	}
-	b.WriteString(strings.Join(tabs, " ") + "\n\n")
-	b.WriteString(th.Styles.SectionTitle.Render("OUTPUT PATH:") + "\n")
+	b.WriteString(strings.Join(tabs, " ") + "\n")
+	if fmtIdx >= 0 && fmtIdx < len(exportFormats) {
+		b.WriteString(th.Styles.ValueMuted.Render(TruncateCell(exportFormatDesc(exportFormats[fmtIdx]), innerW)) + "\n")
+	}
+	b.WriteString("\n" + th.Styles.SectionTitle.Render("OUTPUT PATH") + "\n")
 	b.WriteString(ti.View() + "\n")
 	if errMsg != "" {
-		b.WriteString("\n" + th.Styles.Critical.Render("ERROR: "+TruncateCell(errMsg, innerW)) + "\n")
+		b.WriteString("\n" + th.Styles.Critical.Render("Error: "+TruncateCell(errMsg, innerW-7)) + "\n")
 	}
-	b.WriteString("\n" + th.Styles.KeyCap.Render("[Enter]") + " " + th.Styles.KeyDesc.Render("Export") + "  " +
-		th.Styles.KeyCap.Render("[Left/Right]") + " " + th.Styles.KeyDesc.Render("Format") + "  " +
-		th.Styles.KeyCap.Render("[Esc]") + " " + th.Styles.KeyDesc.Render("Cancel"))
+	b.WriteString("\n" + formatKeyHints([]HelpBinding{
+		{Key: "Enter", Desc: "Export"},
+		{Key: uiLeftRight(th), Desc: "Format"},
+		{Key: "Esc", Desc: "Cancel"},
+	}, th))
 
 	return th.Styles.ModalBox.Width(boxW).Render(b.String())
 }
@@ -110,11 +131,11 @@ func renderAliasModal(ti textinput.Model, kindIdx int, apTarget, routerTarget st
 	ti.SetWidth(maxInt(20, innerW-4))
 
 	var b strings.Builder
-	b.WriteString(th.Styles.Wordmark.Render("AP & ROUTER ALIAS MANAGEMENT") + "\n\n")
+	b.WriteString(th.Styles.Wordmark.Render("Device Names") + "\n\n")
 	var tabs []string
 	for i, k := range aliasKinds {
 		if i == kindIdx {
-			tabs = append(tabs, th.Styles.Secondary.Render("["+strings.ToUpper(k)+"]"))
+			tabs = append(tabs, th.Styles.Accent.Render("["+k+"]"))
 		} else {
 			tabs = append(tabs, th.Styles.ValueMuted.Render(" "+k+" "))
 		}
@@ -123,7 +144,7 @@ func renderAliasModal(ti textinput.Model, kindIdx int, apTarget, routerTarget st
 
 	if kindIdx == 2 {
 		if len(rows) == 0 {
-			b.WriteString(th.Styles.ValueMuted.Render("No saved AP or router aliases yet.") + "\n")
+			b.WriteString(th.Styles.ValueMuted.Render("No saved device names yet.") + "\n")
 		} else {
 			maxShow := minInt(8, len(rows))
 			start := 0
@@ -133,21 +154,27 @@ func renderAliasModal(ti textinput.Model, kindIdx int, apTarget, routerTarget st
 			for i := start; i < len(rows) && i < start+maxShow; i++ {
 				r := rows[i]
 				prefix := "  "
-				st := th.Styles.ValuePrimary
+				st := th.Styles.Header
 				if i == selIdx {
 					prefix = "> "
-					st = th.Styles.Secondary
+					st = th.Styles.ValuePrimary
 				}
-				line := fmt.Sprintf("%-6s %-19s %s", strings.ToUpper(r.Kind), TruncateCell(r.Key, 19), TruncateCell(r.Alias, maxInt(8, innerW-29)))
+				kindLbl := "AP"
+				if r.Kind == "router" {
+					kindLbl = "Router"
+				}
+				line := fmt.Sprintf("%-7s %-19s %s", kindLbl, TruncateCell(r.Key, 19), TruncateCell(r.Alias, maxInt(8, innerW-30)))
 				b.WriteString(st.Render(prefix+line) + "\n")
 			}
 		}
 		if errMsg != "" {
-			b.WriteString("\n" + th.Styles.Critical.Render("ERROR: "+TruncateCell(errMsg, innerW)) + "\n")
+			b.WriteString("\n" + th.Styles.Critical.Render("Error: "+TruncateCell(errMsg, innerW-7)) + "\n")
 		}
-		b.WriteString("\n" + th.Styles.KeyCap.Render("[D]") + " " + th.Styles.KeyDesc.Render("Delete") + "  " +
-			th.Styles.KeyCap.Render("[Tab]") + " " + th.Styles.KeyDesc.Render("Switch") + "  " +
-			th.Styles.KeyCap.Render("[Esc]") + " " + th.Styles.KeyDesc.Render("Close"))
+		b.WriteString("\n" + formatKeyHints([]HelpBinding{
+			{Key: "D", Desc: "Remove"},
+			{Key: "Tab", Desc: "Switch"},
+			{Key: "Esc", Desc: "Close"},
+		}, th))
 		return th.Styles.ModalBox.Width(boxW).Render(b.String())
 	}
 
@@ -158,15 +185,17 @@ func renderAliasModal(ti textinput.Model, kindIdx int, apTarget, routerTarget st
 	if target == "" {
 		target = "(unavailable on current connection)"
 	}
-	b.WriteString(th.Styles.Label.Render("IDENTIFIER: ") + th.Styles.ValuePrimary.Render(TruncateCell(target, maxInt(10, innerW-12))) + "\n\n")
-	b.WriteString(th.Styles.SectionTitle.Render("FRIENDLY NAME (saved locally with [manual] source):") + "\n")
+	b.WriteString(th.Styles.Label.Render("Device ID: ") + th.Styles.ValuePrimary.Render(TruncateCell(target, maxInt(10, innerW-11))) + "\n\n")
+	b.WriteString(th.Styles.SectionTitle.Render("FRIENDLY NAME") + "\n")
 	b.WriteString(ti.View() + "\n")
 	if errMsg != "" {
-		b.WriteString("\n" + th.Styles.Critical.Render("ERROR: "+TruncateCell(errMsg, innerW)) + "\n")
+		b.WriteString("\n" + th.Styles.Critical.Render("Error: "+TruncateCell(errMsg, innerW-7)) + "\n")
 	}
-	b.WriteString("\n" + th.Styles.KeyCap.Render("[Enter]") + " " + th.Styles.KeyDesc.Render("Save Alias") + "  " +
-		th.Styles.KeyCap.Render("[Tab]") + " " + th.Styles.KeyDesc.Render("Switch") + "  " +
-		th.Styles.KeyCap.Render("[Esc]") + " " + th.Styles.KeyDesc.Render("Cancel"))
+	b.WriteString("\n" + formatKeyHints([]HelpBinding{
+		{Key: "Enter", Desc: "Save"},
+		{Key: "Tab", Desc: "Switch"},
+		{Key: "Esc", Desc: "Cancel"},
+	}, th))
 
 	return th.Styles.ModalBox.Width(boxW).Render(b.String())
 }
@@ -181,7 +210,7 @@ func renderIdentityModal(snap dashboardSnapshot, width, height int, th *theme.Th
 	}
 
 	var b strings.Builder
-	title := "NETWORK, ACCESS POINT & ROUTER IDENTITY"
+	title := "Network & Hardware Details"
 	if snap.PrivacyMode {
 		title += " [PRIVACY]"
 	}
@@ -201,21 +230,21 @@ func renderIdentityModal(snap dashboardSnapshot, width, height int, th *theme.Th
 		b.WriteString(kv("Band / Ch", formatBandChanWidth(w, th)) + "\n")
 		b.WriteString(kv("Link Rate", formatLinkRates(w, th)) + "\n")
 		b.WriteString(kv("AP BSSID", formatIdentityMetric(w.BSSID, "Unknown")) + "\n")
-		b.WriteString(kv("AP Alias", formatIdentityMetric(w.APAlias, "(none - press A to assign)")) + "\n")
+		b.WriteString(kv("AP Name", formatIdentityMetric(w.APAlias, "(none - press A to name)")) + "\n")
 		b.WriteString(kv("AP Maker", formatIdentityMetric(w.BSSIDVendor, "Unknown")) + "\n")
 		if w.ChannelCongestion.Status.IsAvailable() && w.ChannelCongestion.Value != "" {
 			b.WriteString(kv("Congestion", formatIdentityMetric(w.ChannelCongestion, "Unknown")) + "\n")
 		}
 
-		b.WriteString("\n" + th.Styles.SectionTitle.Render("ROUTER & DEFAULT GATEWAY") + "\n")
+		b.WriteString("\n" + th.Styles.SectionTitle.Render("ROUTER & GATEWAY") + "\n")
 		ifStr := formatIdentityMetric(p.ActiveInterface, s.InterfaceName)
 		if p.InterfaceType != "" {
 			ifStr += " (" + p.InterfaceType + ")"
 		}
-		b.WriteString(kv("Interface", ifStr) + "\n")
+		b.WriteString(kv("Adapter", ifStr) + "\n")
 		b.WriteString(kv("Gateway IP", formatIdentityMetric(p.GatewayIP, "Unknown")) + "\n")
 		b.WriteString(kv("Gateway MAC", formatIdentityMetric(p.GatewayMAC, "Unknown")) + "\n")
-		b.WriteString(kv("Router Alias", formatIdentityMetric(p.RouterAlias, "(none - press A to assign)")) + "\n")
+		b.WriteString(kv("Router Name", formatIdentityMetric(p.RouterAlias, "(none - press A to name)")) + "\n")
 		b.WriteString(kv("Router Maker", formatIdentityMetric(p.RouterVendor, "Unknown")) + "\n")
 		b.WriteString(kv("Router Model", formatIdentityMetric(p.RouterModel, "Unknown")) + "\n")
 
@@ -226,12 +255,12 @@ func renderIdentityModal(snap dashboardSnapshot, width, height int, th *theme.Th
 				topo = "Unknown"
 			}
 			b.WriteString(kv("Topology", topo) + "\n")
-			privLive := "Local network names visible [press S to mask]"
+			privLive := "Local network names shown (press S to mask)"
 			if snap.PrivacyMode {
-				privLive = "PRIVACY MODE ON (screen-share safe pseudonyms)"
+				privLive = "Privacy mode on (screen-share safe)"
 			}
-			b.WriteString(kv("Live Display", privLive) + "\n")
-			recPriv := "Redacted/pseudonymized in SQLite & exports"
+			b.WriteString(kv("Live View", privLive) + "\n")
+			recPriv := "Redacted in saved sessions & exports"
 			if snap.RawStored {
 				recPriv = "Raw identifiers saved (--raw-identifiers active)"
 			}
@@ -239,9 +268,11 @@ func renderIdentityModal(snap dashboardSnapshot, width, height int, th *theme.Th
 		}
 	}
 
-	b.WriteString("\n" + th.Styles.KeyCap.Render("[I / Esc]") + " " + th.Styles.KeyDesc.Render("Close") + "  " +
-		th.Styles.KeyCap.Render("[S]") + " " + th.Styles.KeyDesc.Render("Privacy") + "  " +
-		th.Styles.KeyCap.Render("[A]") + " " + th.Styles.KeyDesc.Render("Assign Alias"))
+	b.WriteString("\n" + formatKeyHints([]HelpBinding{
+		{Key: "Esc", Desc: "Close"},
+		{Key: "S", Desc: "Privacy"},
+		{Key: "A", Desc: "Name device"},
+	}, th))
 	return th.Styles.ModalBox.Width(boxW).Render(b.String())
 }
 
@@ -251,14 +282,14 @@ func renderDistributionModal(snap dashboardSnapshot, width, height int, th *them
 
 	sum := statistics.Summarize(ComputeLiveSessionData(snap, network.SessionConfig{}, network.CapabilityReport{}))
 	var b strings.Builder
-	b.WriteString(th.Styles.Wordmark.Render("SIGNAL DISTRIBUTION & SURVEY SUMMARY") + "\n")
+	b.WriteString(th.Styles.Wordmark.Render("Signal & Location Summary") + "\n")
 
 	if sum.SampleCount == 0 {
 		b.WriteString("\n" + th.Styles.ValueMuted.Render("Waiting for telemetry samples...") + "\n")
 	} else {
-		b.WriteString("\n" + th.Styles.SectionTitle.Render("RSSI QUALITY DISTRIBUTION") + "\n")
+		b.WriteString("\n" + th.Styles.SectionTitle.Render("SIGNAL QUALITY") + "\n")
 		if sum.SignalDist.TotalOK == 0 {
-			b.WriteString(th.Styles.ValueMuted.Render("  No wireless RSSI samples available (wired or restricted).") + "\n")
+			b.WriteString(th.Styles.ValueMuted.Render("  No wireless RSSI samples (wired or restricted).") + "\n")
 		} else {
 			barW := minInt(22, maxInt(10, innerW-36))
 			renderDistRow := func(label string, cnt int, pct float64, st lipgloss.Style) string {
@@ -275,8 +306,8 @@ func renderDistributionModal(snap dashboardSnapshot, width, height int, th *them
 		}
 
 		if len(sum.Locations) > 0 {
-			b.WriteString("\n" + th.Styles.SectionTitle.Render("LOCATION COVERAGE & HEALTH") + "\n")
-			b.WriteString(th.Styles.Label.Render(fmt.Sprintf("  %-14s %-5s %-9s %-9s %-7s %s", "LOCATION", "N", "AVG RSSI", "EXT P95", "LOSS", "STATUS")) + "\n")
+			b.WriteString("\n" + th.Styles.SectionTitle.Render("LOCATIONS") + "\n")
+			b.WriteString(th.Styles.Label.Render(fmt.Sprintf("  %-14s %-5s %-9s %-9s %-7s %s", "ROOM", "N", "AVG RSSI", "EXT P95", "LOSS", "STATUS")) + "\n")
 			maxLocs := minInt(5, len(sum.Locations))
 			for i := 0; i < maxLocs; i++ {
 				loc := sum.Locations[i]
@@ -292,25 +323,29 @@ func renderDistributionModal(snap dashboardSnapshot, width, height int, th *them
 				if loc.ExternalLoss.HasData {
 					loss = fmt.Sprintf("%.1f%%", loc.ExternalLoss.LossPct)
 				}
-				st := loc.HealthStatus
-				if st == "" {
-					st = "healthy"
-				}
 				row := fmt.Sprintf("  %-14s %-5d %-9s %-9s %-7s %s",
-					TruncateCell(loc.Label, 14), loc.SampleCount, rssi, ext, loss, st)
+					TruncateCell(loc.Label, 14), loc.SampleCount, rssi, ext, loss, formatHealthStatus(loc.HealthStatus))
 				b.WriteString(TruncateCell(row, innerW) + "\n")
 			}
 		}
 
 		if height >= 26 && len(sum.Correlations) > 0 {
-			b.WriteString("\n" + th.Styles.SectionTitle.Render("CROSS-METRIC CORRELATIONS") + "\n")
+			b.WriteString("\n" + th.Styles.SectionTitle.Render("CORRELATIONS") + "\n")
 			for _, c := range sum.Correlations {
-				b.WriteString(TruncateCell("  "+c.Pair+": "+c.Summary, innerW) + "\n")
+				for idx, wl := range WrapText(c.Pair+": "+c.Summary, maxInt(20, innerW-4)) {
+					prefix := "  "
+					if idx > 0 {
+						prefix = "    "
+					}
+					b.WriteString(th.Styles.Header.Render(prefix+wl) + "\n")
+				}
 			}
 		}
 	}
 
-	b.WriteString("\n" + th.Styles.KeyCap.Render("[D / Esc]") + " " + th.Styles.KeyDesc.Render("Close"))
+	b.WriteString("\n" + formatKeyHints([]HelpBinding{
+		{Key: "D / Esc", Desc: "Close"},
+	}, th))
 	return th.Styles.ModalBox.Width(boxW).Render(b.String())
 }
 
@@ -321,7 +356,7 @@ func formatIdentityMetric(m network.StringMetric, fallback string) string {
 			return fallback
 		}
 		if m.Source != "" {
-			return fmt.Sprintf("%s [%s]", m.Value, m.Source)
+			return fmt.Sprintf("%s (%s)", m.Value, m.Source)
 		}
 		return m.Value
 	case network.StatusPermissionDenied:
@@ -365,7 +400,7 @@ func formatBandChanWidth(w network.WirelessMetrics, th *theme.Theme) string {
 	if len(parts) == 0 {
 		return "Unknown"
 	}
-	return strings.Join(parts, dotSep(th))
+	return strings.Join(parts, uiDot(th))
 }
 
 func formatLinkRates(w network.WirelessMetrics, th *theme.Theme) string {
@@ -373,7 +408,7 @@ func formatLinkRates(w network.WirelessMetrics, th *theme.Theme) string {
 	hasRx := w.RxRateMbps.Status.IsAvailable()
 	switch {
 	case hasTx && hasRx:
-		return fmt.Sprintf("TX %.0f Mbps%sRX %.0f Mbps", w.TxRateMbps.Value, dotSep(th), w.RxRateMbps.Value)
+		return fmt.Sprintf("TX %.0f Mbps%sRX %.0f Mbps", w.TxRateMbps.Value, uiDot(th), w.RxRateMbps.Value)
 	case hasTx:
 		return fmt.Sprintf("TX %.0f Mbps", w.TxRateMbps.Value)
 	case hasRx:
@@ -392,9 +427,11 @@ func renderHelpModal(bindings []HelpBinding, title string, width int, th *theme.
 	for _, kb := range bindings {
 		k := fmt.Sprintf("%-18s", kb.Key)
 		desc := TruncateCell(kb.Desc, maxInt(16, innerW-20))
-		b.WriteString(th.Styles.Secondary.Render(k) + " " + th.Styles.Header.Render(desc) + "\n")
+		b.WriteString(th.Styles.Accent.Render(k) + " " + th.Styles.Header.Render(desc) + "\n")
 	}
-	b.WriteString("\n" + th.Styles.KeyCap.Render("[Esc / ?]") + " " + th.Styles.KeyDesc.Render("Close"))
+	b.WriteString("\n" + formatKeyHints([]HelpBinding{
+		{Key: "Esc / ?", Desc: "Close"},
+	}, th))
 	return th.Styles.ModalBox.Width(boxW).Render(b.String())
 }
 

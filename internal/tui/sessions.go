@@ -81,51 +81,76 @@ func (m *SessionsBrowserModel) View() tea.View {
 	if w <= 0 || h <= 0 {
 		return tea.NewView("")
 	}
+	if w < 64 || h < 18 {
+		msg := fmt.Sprintf("NetWatch - Recorded Sessions\nTerminal too small (%dx%d).", w, h)
+		return tea.NewView(ClampFrame(lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, th.Styles.ModalBox.Width(minInt(w-2, 42)).Render(msg)), w, h, th))
+	}
+
 	sep := th.Styles.ValueMuted.Render(strings.Repeat(th.Glyphs.Separator, w))
 	head := joinLeftRight(
-		th.Styles.Wordmark.Render("NETWATCH")+"  "+th.Styles.HeaderMode.Render("SESSIONS & REPLAY"),
-		th.Styles.ValueMuted.Render(fmt.Sprintf("%d recorded session(s)", len(m.sessions))),
+		th.Styles.Wordmark.Render("NetWatch")+"  "+th.Styles.HeaderMode.Render("Recorded Sessions"),
+		th.Styles.ValueMuted.Render(fmt.Sprintf("%d saved session(s)", len(m.sessions))),
 		w,
 	)
 
 	innerW := maxInt(30, w-4)
 	var rows []string
-	rows = append(rows, th.Styles.SectionTitle.Render("RECORDED SESSIONS"))
-	rows = append(rows, "")
 	if len(m.sessions) == 0 {
-		rows = append(rows, th.Styles.ValueMuted.Render("No recorded sessions found in SQLite. Start a Building Survey [1] to record."))
+		rows = append(rows, th.Styles.ValuePrimary.Render("No saved sessions yet."))
+		rows = append(rows, th.Styles.ValueMuted.Render("Open Live Monitor (2) and press R to record, or run 'netwatch survey'."))
 	} else {
-		rows = append(rows, th.Styles.Label.Render(fmt.Sprintf("  %-22s %-8s %-10s %-7s %-7s %s", "SESSION ID", "MODE", "STATUS", "SAMPLES", "DUR", "NAME")))
+		rows = append(rows, th.Styles.Label.Render(fmt.Sprintf("  %-22s %-8s %-9s %-8s %-11s %s", "NAME", "MODE", "DURATION", "SAMPLES", "STATUS", "STARTED")))
 		maxRows := maxInt(4, h-10)
 		start := 0
 		if m.cursor >= maxRows {
 			start = m.cursor - maxRows + 1
 		}
+		cursorMark := "> "
+		if !th.Glyphs.ASCII {
+			cursorMark = "› "
+		}
 		for i := start; i < len(m.sessions) && i < start+maxRows; i++ {
 			s := m.sessions[i]
 			prefix := "  "
-			st := th.Styles.ValuePrimary
+			st := th.Styles.Header
 			if i == m.cursor {
-				prefix = "> "
-				st = th.Styles.Secondary
+				prefix = cursorMark
+				st = th.Styles.ValuePrimary
 			}
-			dur := fmt.Sprintf("%.0fs", float64(s.DurationMs)/1000.0)
-			line := fmt.Sprintf("%-22s %-8s %-10s %-7d %-7s %s",
-				TruncateCell(s.ID, 22),
+			name := s.Name
+			if name == "" {
+				name = s.ID
+			}
+			if s.IsDemo {
+				name += " [demo]"
+			}
+			dur := formatHumanDuration(time.Duration(s.DurationMs) * time.Millisecond)
+			started := "-"
+			if !s.StartedAt.IsZero() {
+				started = s.StartedAt.Local().Format("2006-01-02 15:04")
+			}
+			line := fmt.Sprintf("%-22s %-8s %-9s %-8d %-11s %s",
+				TruncateCell(name, 22),
 				TruncateCell(string(s.Mode), 8),
-				TruncateCell(string(s.Status), 10),
+				TruncateCell(dur, 9),
 				s.SampleCount,
-				dur,
-				TruncateCell(s.Name, maxInt(8, innerW-62)),
+				TruncateCell(string(s.Status), 11),
+				started,
 			)
-			rows = append(rows, TruncateStyled(st.Render(prefix+line), innerW))
+			if i == m.cursor {
+				rows = append(rows, TruncateStyled(th.Styles.Accent.Render(prefix)+st.Render(line), innerW))
+			} else {
+				rows = append(rows, TruncateStyled(st.Render(prefix+line), innerW))
+			}
 		}
 	}
-	panel := th.Styles.PanelFocused.Width(w).Render(strings.Join(rows, "\n"))
+	panel := th.Styles.Panel.Width(w).Render(strings.Join(rows, "\n"))
 
-	footer := sep + "\n" + th.Styles.KeyCap.Render("[Up/Down]") + th.Styles.KeyDesc.Render("Select ") +
-		th.Styles.KeyCap.Render("[Enter]") + th.Styles.KeyDesc.Render("Replay ") +
-		th.Styles.KeyCap.Render("[Esc/Q]") + th.Styles.KeyDesc.Render("Main Menu")
+	footer := sep + "\n" + formatKeyHints([]HelpBinding{
+		{Key: uiUpDown(th), Desc: "Select"},
+		{Key: "Enter", Desc: "Replay"},
+		{Key: "Esc", Desc: "Back"},
+	}, th)
 
 	body := head + "\n" + panel
 	usedH := lipgloss.Height(body) + lipgloss.Height(footer) + 1
@@ -134,7 +159,7 @@ func (m *SessionsBrowserModel) View() tea.View {
 	}
 	v := tea.NewView(ClampFrame(body+"\n"+footer, w, h, th))
 	v.AltScreen = true
-	v.WindowTitle = "NetWatch — Sessions"
+	v.WindowTitle = "NetWatch — Recorded Sessions"
 	return v
 }
 
@@ -143,7 +168,7 @@ type doctorLoadedMsg struct {
 	err    error
 }
 
-// DoctorViewModel renders read-only doctor output asynchronously inside the TUI.
+// DoctorViewModel renders read-only system check output asynchronously inside the TUI.
 type DoctorViewModel struct {
 	th      *theme.Theme
 	loadFn  func(context.Context) (string, error)
@@ -201,7 +226,7 @@ func (m *DoctorViewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = false
 		if msg.err != nil {
 			m.errMsg = msg.err.Error()
-			m.vp.SetContent("Doctor failed: " + msg.err.Error())
+			m.vp.SetContent("System check failed: " + msg.err.Error())
 		} else {
 			m.errMsg = ""
 			m.vp.SetContent(msg.report)
@@ -232,23 +257,25 @@ func (m *DoctorViewModel) View() tea.View {
 		return tea.NewView("")
 	}
 	sep := th.Styles.ValueMuted.Render(strings.Repeat(th.Glyphs.Separator, w))
-	status := th.Styles.Healthy.Render("[READY]")
+	status := th.Styles.Healthy.Render("Ready")
 	if m.loading {
-		status = th.Styles.Warning.Render("[CHECKING...]")
+		status = th.Styles.Warning.Render("Checking...")
 	}
 	head := joinLeftRight(
-		th.Styles.Wordmark.Render("NETWATCH")+"  "+th.Styles.HeaderMode.Render("SYSTEM DOCTOR"),
+		th.Styles.Wordmark.Render("NetWatch")+"  "+th.Styles.HeaderMode.Render("System Check"),
 		status,
 		w,
 	)
 	content := m.vp.View()
 	if m.loading && strings.TrimSpace(content) == "" {
-		content = th.Styles.ValueMuted.Render("Running read-only OS, CoreWLAN/nl80211, OUI DB, and probe checks...")
+		content = th.Styles.ValueMuted.Render("Checking network adapters, permissions, and probe support...")
 	}
-	panel := th.Styles.PanelFocused.Width(w).Render(content)
-	footer := sep + "\n" + th.Styles.KeyCap.Render("[Up/Down]") + th.Styles.KeyDesc.Render("Scroll ") +
-		th.Styles.KeyCap.Render("[R]") + th.Styles.KeyDesc.Render("Re-run ") +
-		th.Styles.KeyCap.Render("[Esc/Q]") + th.Styles.KeyDesc.Render("Main Menu")
+	panel := th.Styles.Panel.Width(w).Render(content)
+	footer := sep + "\n" + formatKeyHints([]HelpBinding{
+		{Key: uiUpDown(th), Desc: "Scroll"},
+		{Key: "R", Desc: "Re-run"},
+		{Key: "Esc", Desc: "Back"},
+	}, th)
 
 	body := head + "\n" + panel
 	usedH := lipgloss.Height(body) + lipgloss.Height(footer) + 1
@@ -257,6 +284,6 @@ func (m *DoctorViewModel) View() tea.View {
 	}
 	v := tea.NewView(ClampFrame(body+"\n"+footer, w, h, th))
 	v.AltScreen = true
-	v.WindowTitle = "NetWatch — Doctor"
+	v.WindowTitle = "NetWatch — System Check"
 	return v
 }
