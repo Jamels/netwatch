@@ -67,3 +67,26 @@ func TestCyberpunkExactTokens(t *testing.T) {
 		t.Fatalf("cyberpunk tokens mismatch: %+v", tok)
 	}
 }
+
+func TestDefaultThemeIsMinimalAndASCIISafe(t *testing.T) {
+	th, err := Resolve("", nil, false, false, &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("Resolve empty theme failed: %v", err)
+	}
+	if th.Name != "minimal" {
+		t.Fatalf("expected default theme 'minimal', got %q", th.Name)
+	}
+
+	thASCII, err := Resolve("", nil, true, true, &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("Resolve ascii theme failed: %v", err)
+	}
+	for _, s := range []string{thASCII.Glyphs.BarFull, thASCII.Glyphs.BarEmpty, thASCII.Glyphs.Bullet, thASCII.Glyphs.RecDot, thASCII.Glyphs.PauseMark, thASCII.Glyphs.Separator} {
+		for _, r := range s {
+			if r > 127 {
+				t.Fatalf("non-ASCII rune %q leaked into ASCII glyph %q", r, s)
+			}
+		}
+	}
+}
+

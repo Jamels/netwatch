@@ -107,16 +107,16 @@ func CyberpunkTokens() config.ThemeTokens {
 func MinimalTokens() config.ThemeTokens {
 	return config.ThemeTokens{
 		Name:       "minimal",
-		Background: "#101418",
-		Surface:    "#181E24",
-		Border:     "#34404D",
-		Accent:     "#60A5FA",
-		Secondary:  "#EAB308",
-		Healthy:    "#4ADE80",
-		Warning:    "#FBBF24",
-		Critical:   "#F87171",
-		Foreground: "#F1F5F9",
-		Muted:      "#94A3B8",
+		Background: "#0F141A",
+		Surface:    "#161D26",
+		Border:     "#2D3A48",
+		Accent:     "#58A6FF",
+		Secondary:  "#E2B93B",
+		Healthy:    "#3FB950",
+		Warning:    "#D29922",
+		Critical:   "#F85149",
+		Foreground: "#E6EDF3",
+		Muted:      "#8B949E",
 	}
 }
 
@@ -154,7 +154,7 @@ func MonoTokens() config.ThemeTokens {
 
 // BuiltinNames lists all built-in theme names.
 func BuiltinNames() []string {
-	return []string{"cyberpunk", "minimal", "light", "mono"}
+	return []string{"minimal", "cyberpunk", "light", "mono"}
 }
 
 // DetectProfile detects terminal color capability while honoring NO_COLOR and --no-color.
@@ -176,7 +176,7 @@ func DetectProfile(noColor bool, out io.Writer) colorprofile.Profile {
 func Resolve(name string, custom map[string]config.ThemeTokens, noColor bool, ascii bool, out io.Writer) (*Theme, error) {
 	norm := strings.ToLower(strings.TrimSpace(name))
 	if norm == "" {
-		norm = "cyberpunk"
+		norm = "minimal"
 	}
 
 	var tok config.ThemeTokens
@@ -195,9 +195,9 @@ func Resolve(name string, custom map[string]config.ThemeTokens, noColor bool, as
 			found, ok = custom[norm]
 		}
 		if !ok {
-			return nil, fmt.Errorf("unknown theme %q (built-in: cyberpunk, minimal, light, mono)", name)
+			return nil, fmt.Errorf("unknown theme %q (built-in: minimal, cyberpunk, light, mono)", name)
 		}
-		tok = mergeTokens(CyberpunkTokens(), found)
+		tok = mergeTokens(MinimalTokens(), found)
 		tok.Name = norm
 	}
 
@@ -296,7 +296,7 @@ func buildGlyphs(ascii bool) Glyphs {
 		Spark:      []rune("▁▂▃▄▅▆▇█"),
 		BarFull:    "█",
 		BarEmpty:   "░",
-		Border:     lipgloss.NormalBorder(),
+		Border:     lipgloss.RoundedBorder(),
 		Bullet:     "•",
 		RecDot:     "● REC",
 		PauseMark:  "‖ PAUSED",
@@ -343,11 +343,11 @@ func buildStyles(p Palette, g Glyphs, noColor bool) Styles {
 	return Styles{
 		AppFrame:     lipgloss.NewStyle().Foreground(p.Foreground),
 		Header:       lipgloss.NewStyle().Foreground(p.Foreground),
-		HeaderMode:   lipgloss.NewStyle().Foreground(p.Secondary).Bold(true),
+		HeaderMode:   lipgloss.NewStyle().Foreground(p.Accent).Bold(true),
 		Wordmark:     lipgloss.NewStyle().Foreground(p.Accent).Bold(true),
 		SectionTitle: lipgloss.NewStyle().Foreground(p.Muted).Bold(true),
 		Panel:        lipgloss.NewStyle().Border(g.Border).BorderForeground(p.Border).Foreground(p.Foreground),
-		PanelFocused: lipgloss.NewStyle().Border(g.Border).BorderForeground(p.Secondary).Foreground(p.Foreground),
+		PanelFocused: lipgloss.NewStyle().Border(g.Border).BorderForeground(p.Accent).Foreground(p.Foreground),
 		ValuePrimary: lipgloss.NewStyle().Foreground(p.Foreground).Bold(true),
 		ValueMuted:   lipgloss.NewStyle().Foreground(p.Muted),
 		Label:        lipgloss.NewStyle().Foreground(p.Muted),
@@ -360,7 +360,7 @@ func buildStyles(p Palette, g Glyphs, noColor bool) Styles {
 		PauseBadge:   lipgloss.NewStyle().Foreground(p.Warning).Bold(true),
 		DemoBadge:    lipgloss.NewStyle().Foreground(p.Secondary).Bold(true),
 		Footer:       lipgloss.NewStyle().Foreground(p.Muted),
-		KeyCap:       lipgloss.NewStyle().Foreground(p.Secondary).Bold(true),
+		KeyCap:       lipgloss.NewStyle().Foreground(p.Foreground).Bold(true),
 		KeyDesc:      lipgloss.NewStyle().Foreground(p.Muted),
 		ModalBox:     lipgloss.NewStyle().Border(g.Border).BorderForeground(p.Accent).Background(p.Surface).Foreground(p.Foreground).Padding(1, 2),
 	}

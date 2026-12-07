@@ -141,7 +141,7 @@ type Config struct {
 func Default() Config {
 	return Config{
 		General: GeneralConfig{
-			Theme:          "cyberpunk",
+			Theme:          "minimal",
 			NoColor:        os.Getenv("NO_COLOR") != "",
 			ASCII:          false,
 			LivePrivacy:    false,

@@ -101,8 +101,8 @@ func TestLoadMissingDefaultReturnsDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error loading missing default config: %v", err)
 	}
-	if cfg.General.Theme != "cyberpunk" {
-		t.Fatalf("expected cyberpunk default theme, got %q", cfg.General.Theme)
+	if cfg.General.Theme != "minimal" {
+		t.Fatalf("expected minimal default theme, got %q", cfg.General.Theme)
 	}
 }
 
