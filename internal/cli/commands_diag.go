@@ -26,7 +26,7 @@ func newInterfacesCmd(opts *globalOpts) *cobra.Command {
 	var jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "interfaces",
-		Short: "List available network interfaces and default route (privacy-redacted by default)",
+		Short: "List network interfaces and default route",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rt, err := loadRuntime(cmd, opts)
 			if err != nil {
@@ -112,7 +112,7 @@ func newDoctorCmd(opts *globalOpts) *cobra.Command {
 	var jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "doctor",
-		Short: "Diagnose platform capabilities, probe permissions, and dependencies (read-only)",
+		Short: "Check system permissions, routes, and probe support",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rt, err := loadRuntime(cmd, opts)
 			if err != nil {
@@ -225,12 +225,35 @@ func buildDoctorReport(ctx context.Context, rt *runtimeCtx) doctorReport {
 
 func formatDoctorReportText(rep doctorReport) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "NetWatch Doctor — %s\n\n", rep.Build.String())
-	fmt.Fprintf(&b, "Config:       %s (valid=%v)\n", rep.ConfigPath, rep.ConfigValid)
-	fmt.Fprintf(&b, "Database:     %s (writable=%v)\n", rep.DBPath, rep.DBWritable)
-	fmt.Fprintf(&b, "Privacy:      live_privacy=%v recorded_raw_identifiers=%v\n", rep.LivePrivacy, rep.RawIdentifiers)
+	fmt.Fprintf(&b, "NetWatch System Check — %s\n\n", rep.Build.String())
+
+	cfgState := "valid"
+	if !rep.ConfigValid {
+		cfgState = "invalid"
+	}
+	dbState := "writable"
+	if !rep.DBWritable {
+		dbState = "read-only"
+	}
+	privacyState := "Off (live identifiers shown)"
+	if rep.LivePrivacy {
+		privacyState = "On (screen-sharing redaction)"
+	}
+	rawState := "Off (identifiers hashed before storage)"
+	if rep.RawIdentifiers {
+		rawState = "On (raw identifiers stored)"
+	}
+
+	fmt.Fprintln(&b, "Environment:")
+	fmt.Fprintf(&b, "  Config:         %s (%s)\n", rep.ConfigPath, cfgState)
+	fmt.Fprintf(&b, "  Database:       %s (%s)\n", rep.DBPath, dbState)
+	fmt.Fprintf(&b, "  Privacy mode:   %s\n", privacyState)
+	fmt.Fprintf(&b, "  Raw storage:    %s\n", rawState)
+	fmt.Fprintf(&b, "  Vendor DB:      %d offline IEEE OUI entries\n\n", rep.OUIDatabaseEntries)
+
+	fmt.Fprintln(&b, "Network & Probes:")
 	if rep.DefaultRoute.Available {
-		fmt.Fprintf(&b, "DefaultRoute: interface=%s gateway=%s (%s)\n",
+		fmt.Fprintf(&b, "  Default route:  %s via %s (%s)\n",
 			rep.DefaultRoute.Interface, rep.DefaultRoute.Gateway, rep.DefaultRoute.Source)
 		if rep.DefaultRoute.GatewayMAC != "" || rep.GatewayVendor != "" {
 			gwMAC := rep.DefaultRoute.GatewayMAC
@@ -241,28 +264,38 @@ func formatDoctorReportText(rep doctorReport) string {
 			if gwV == "" {
 				gwV = "Unknown"
 			}
-			fmt.Fprintf(&b, "Gateway/OUI:  mac=%s vendor=%s\n", gwMAC, gwV)
+			fmt.Fprintf(&b, "  Gateway MAC:    %s (%s)\n", gwMAC, gwV)
 		}
 	} else {
-		fmt.Fprintf(&b, "DefaultRoute: unavailable (%s)\n", rep.DefaultRoute.Reason)
+		fmt.Fprintf(&b, "  Default route:  unavailable (%s)\n", rep.DefaultRoute.Reason)
 	}
-	fmt.Fprintf(&b, "OUI Database: %d IEEE MA-L entries (offline)\n", rep.OUIDatabaseEntries)
-	fmt.Fprintf(&b, "UPnP Discovery: enabled=%v (opt-in read-only)\n", rep.UPnPEnabled)
-	fmt.Fprintf(&b, "Wireless:     %s\n", rep.Capabilities.WirelessBackend)
-	fmt.Fprintf(&b, "ICMP Probe:   supported=%v source=%s (%s)\n",
-		rep.ICMPProbe.Supported, rep.ICMPProbe.Source, rep.ICMPProbe.Reason)
+	fmt.Fprintf(&b, "  Wi-Fi backend:  %s\n", rep.Capabilities.WirelessBackend)
+	icmpState := "Supported"
+	if !rep.ICMPProbe.Supported {
+		icmpState = "Unsupported"
+	}
+	fmt.Fprintf(&b, "  Latency probe:  %s (%s: %s)\n", icmpState, rep.ICMPProbe.Source, rep.ICMPProbe.Reason)
 	if rep.DNSCheck.Status.IsAvailable() {
-		fmt.Fprintf(&b, "DNS Check:    ok (%.2f ms)\n", rep.DNSCheck.Value)
+		fmt.Fprintf(&b, "  DNS lookup:     OK (%.1f ms)\n", rep.DNSCheck.Value)
 	} else {
-		fmt.Fprintf(&b, "DNS Check:    %s (%s)\n", rep.DNSCheck.Status, rep.DNSCheck.Reason)
+		fmt.Fprintf(&b, "  DNS lookup:     %s (%s)\n", formatDoctorStatus(string(rep.DNSCheck.Status)), rep.DNSCheck.Reason)
 	}
-	fmt.Fprintf(&b, "iperf3:       available=%v\n\n", rep.Iperf3Available)
+	upnpState := "Off (opt-in read-only)"
+	if rep.UPnPEnabled {
+		upnpState = "On (read-only discovery)"
+	}
+	iperfState := "not installed (optional)"
+	if rep.Iperf3Available {
+		iperfState = "available"
+	}
+	fmt.Fprintf(&b, "  UPnP discovery: %s\n", upnpState)
+	fmt.Fprintf(&b, "  Throughput:     iperf3 %s\n\n", iperfState)
 
-	fmt.Fprintln(&b, "Capability Matrix:")
+	fmt.Fprintln(&b, "Capabilities:")
 	for _, item := range rep.Capabilities.Items {
-		fmt.Fprintf(&b, "  [%-17s] %-42s %s\n", item.Status, item.Name, item.Description)
+		fmt.Fprintf(&b, "  [%-11s] %-38s %s\n", formatDoctorStatus(string(item.Status)), item.Name, item.Description)
 		if item.Remediation != "" {
-			fmt.Fprintf(&b, "                      Hint: %s\n", item.Remediation)
+			fmt.Fprintf(&b, "                Fix: %s\n", item.Remediation)
 		}
 	}
 	if len(rep.Capabilities.Warnings) > 0 {
@@ -274,11 +307,33 @@ func formatDoctorReportText(rep doctorReport) string {
 	return b.String()
 }
 
+func formatDoctorStatus(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "available", "ok":
+		return "OK"
+	case "unsupported":
+		return "UNSUPPORTED"
+	case "permission_denied":
+		return "DENIED"
+	case "unavailable":
+		return "UNAVAILABLE"
+	case "limited", "degraded":
+		return "LIMITED"
+	case "disabled":
+		return "DISABLED"
+	default:
+		if raw == "" {
+			return "UNKNOWN"
+		}
+		return strings.ToUpper(strings.ReplaceAll(raw, "_", " "))
+	}
+}
+
 func newVersionCmd() *cobra.Command {
 	var jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "version",
-		Short: "Print NetWatch version and build metadata",
+		Short: "Show NetWatch version and build details",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			info := version.Info()
 			if jsonOut {
@@ -297,7 +352,7 @@ func newVersionCmd() *cobra.Command {
 func newCompletionCmd(root *cobra.Command) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:       "completion [bash|zsh|fish]",
-		Short:     "Generate shell completion script for bash, zsh, or fish",
+		Short:     "Generate shell completions (bash, zsh, fish)",
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: []string{"bash", "zsh", "fish"},
 		RunE: func(cmd *cobra.Command, args []string) error {

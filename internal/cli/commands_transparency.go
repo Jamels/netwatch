@@ -85,9 +85,9 @@ func newAuditCmd(opts *globalOpts) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "audit",
-		Short: "Run a bounded, non-invasive network transparency & restriction audit",
-		Long: "Inspect DNS filtering/sinkholing, approved protocol reachability, TLS certificate chains (interception indicators),\n" +
-			"local/transparent proxies, captive portal HTTP redirection, and operator visibility with explicit epistemic levels.",
+		Short: "Check DNS filtering, blocked ports, TLS certificates, proxies, and captive portals",
+		Long: "Run a quick, non-invasive network check against approved public endpoints.\n" +
+			"Each finding separates directly observed facts, inferred behavior, theoretical visibility, and unknowns.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rt, err := loadRuntime(cmd, opts)
 			if err != nil {
@@ -117,7 +117,7 @@ func newAuditCmd(opts *globalOpts) *cobra.Command {
 			case "text", "":
 				payload = report.RenderAuditText(stored)
 				if len(diffs) > 0 {
-					payload += "\nPolicy Changes Since Previous Audit:\n"
+					payload += "\nChanges Since Previous Check:\n"
 					for _, d := range diffs {
 						payload += "  * " + privacy.SanitizeTerminal(d) + "\n"
 					}
@@ -134,7 +134,7 @@ func newAuditCmd(opts *globalOpts) *cobra.Command {
 				if err := os.WriteFile(cleaned, []byte(payload), privacy.OwnerFilePerm); err != nil {
 					return err
 				}
-				fmt.Fprintf(os.Stderr, "Transparency audit written to %s\n", cleaned)
+				fmt.Fprintf(os.Stderr, "Network check report written to %s\n", cleaned)
 				return nil
 			}
 			_, err = os.Stdout.WriteString(payload)
@@ -142,16 +142,16 @@ func newAuditCmd(opts *globalOpts) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&format, "format", "text", "Output format: text, markdown, json")
-	cmd.Flags().StringVar(&outPath, "output", "", "Write audit report to file instead of stdout")
+	cmd.Flags().StringVar(&outPath, "output", "", "Write check report to file instead of stdout")
 	cmd.Flags().BoolVar(&force, "force", false, "Overwrite existing output file")
-	cmd.Flags().BoolVar(&noRecord, "no-record", false, "Do not save this audit to SQLite policy history")
+	cmd.Flags().BoolVar(&noRecord, "no-record", false, "Do not save this check to history")
 	return cmd
 }
 
 func newPoliciesCmd(opts *globalOpts) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "policies",
-		Short: "Inspect historical network policy audits and compare authorized networks",
+		Short: "Review saved network checks and compare changes",
 	}
 	cmd.AddCommand(
 		newPoliciesListCmd(opts),
@@ -167,7 +167,7 @@ func newPoliciesListCmd(opts *globalOpts) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List stored network policy audits",
+		Short: "List saved network checks",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store, err := openStore(opts)
 			if err != nil {
@@ -187,21 +187,34 @@ func newPoliciesListCmd(opts *globalOpts) *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), "No policy audits recorded yet. Run 'netwatch audit'.")
 				return nil
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%-22s %-18s %-12s %-12s %s\n",
-				"AUDIT ID", "NETWORK", "FINGERPRINT", "DNS", "CAPTIVE")
+			fmt.Fprintf(cmd.OutOrStdout(), "%-22s %-18s %-12s %-15s %s\n",
+				"CHECK ID", "NETWORK", "FINGERPRINT", "DNS FILTERING", "CAPTIVE PORTAL")
 			for _, a := range list {
-				fmt.Fprintf(cmd.OutOrStdout(), "%-22s %-18s %-12s %-12s %v\n",
+				dnsLabel := a.DNS.FilteringStatus
+				switch dnsLabel {
+				case "none_observed":
+					dnsLabel = "None detected"
+				case "suspected":
+					dnsLabel = "Suspected"
+				case "unknown":
+					dnsLabel = "Unknown"
+				}
+				captiveLabel := "No"
+				if a.CaptivePortal.Detected {
+					captiveLabel = "Yes"
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "%-22s %-18s %-12s %-15s %s\n",
 					a.ID,
 					privacy.SanitizeTerminal(a.NetworkLabel),
 					a.PolicyFingerprint,
-					a.DNS.FilteringStatus,
-					a.CaptivePortal.Detected,
+					dnsLabel,
+					captiveLabel,
 				)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().IntVar(&limit, "limit", 25, "Maximum audits to list")
+	cmd.Flags().IntVar(&limit, "limit", 25, "Maximum checks to list")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Emit JSON output")
 	return cmd
 }
@@ -213,8 +226,8 @@ func newPoliciesDiffCmd(opts *globalOpts) *cobra.Command {
 		force   bool
 	)
 	cmd := &cobra.Command{
-		Use:   "diff <audit-a> <audit-b>",
-		Short: "Compare two stored network policy audits (supports 'latest' and 'previous')",
+		Use:   "diff <check-a> <check-b>",
+		Short: "Compare two saved network checks (supports 'latest' and 'previous')",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store, err := openStore(opts)

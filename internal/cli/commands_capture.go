@@ -31,7 +31,7 @@ func newSurveyCmd(opts *globalOpts) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "survey",
-		Short: "Start a live interactive (or headless) building survey recording",
+		Short: "Record a multi-room Wi-Fi and latency survey",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rt, err := loadRuntime(cmd, opts)
 			if err != nil {
@@ -94,7 +94,7 @@ func newMonitorCmd(opts *globalOpts) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "monitor",
-		Short: "Monitor network stability over time (interactive or headless)",
+		Short: "Watch live network quality over time (TUI or headless)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rt, err := loadRuntime(cmd, opts)
 			if err != nil {
@@ -147,7 +147,7 @@ func newDemoCmd(opts *globalOpts) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "demo",
-		Short: "Launch explicitly labeled synthetic demo mode for layout/workflow preview",
+		Short: "Preview the live monitor using clearly labeled synthetic data",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rt, err := loadRuntime(cmd, opts)
 			if err != nil {
@@ -191,7 +191,7 @@ func newReplayCmd(opts *globalOpts) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "replay <session-id>",
-		Short: "Interactively replay a recorded session in the TUI",
+		Short: "Replay a recorded session interactively",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rt, err := loadRuntime(cmd, opts)

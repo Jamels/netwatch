@@ -15,6 +15,7 @@ import (
 	"github.com/Jamels/netwatch/internal/network"
 	"github.com/Jamels/netwatch/internal/privacy"
 	"github.com/Jamels/netwatch/internal/statistics"
+	"github.com/Jamels/netwatch/internal/transparency"
 )
 
 func fixtureSession() network.SessionData {
@@ -284,3 +285,54 @@ func TestExportDoesNotLeakRawIdentifiersWhenPseudonymized(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderAuditTextFormattingAndCipherSpace(t *testing.T) {
+	rep := transparency.AuditReport{
+		ID:                "aud-1",
+		Timestamp:         time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC),
+		NetworkLabel:      "CafeGuest",
+		InterfaceName:     "wlan0",
+		PolicyFingerprint: "fp1234",
+		Exposure: transparency.ExposureAssessment{
+			OverallPosture:      "open_with_metadata_exposure",
+			Level:               transparency.EvidenceObserved,
+			Summary:             "External resolver reachable.",
+			DNSVisibility:       "Standard unencrypted DNS queries go to local resolver.",
+			TransportVisibility: "HTTPS traffic uses TLS.",
+			IntermediaryStatus:  "No intercepting proxy detected.",
+		},
+		Findings: []transparency.Finding{
+			{Level: transparency.EvidenceObserved, Category: "dns", Title: "Local resolver", Detail: "Configured via DHCP."},
+			{Level: transparency.EvidenceInferred, Category: "portal", Title: "No captive portal", Detail: "HTTP 204 succeeded."},
+			{Level: transparency.EvidenceTheoretical, Category: "metadata", Title: "SNI visible", Detail: "Server names may be observed by upstream relays."},
+		},
+		Protocols: []transparency.ProtocolProbeResult{
+			{Name: "HTTPS", Target: "example.com", Port: 443, Status: "reachable", LatencyMs: 12.4, Level: transparency.EvidenceObserved},
+		},
+		TLS: []transparency.TLSCertAuditResult{
+			{Target: "example.com:443", ChainVerified: true, InterceptionSuspect: false, CipherSuite: "TLS_AES_128_GCM_SHA256", Summary: "Certificate chain verified", Level: transparency.EvidenceObserved},
+		},
+	}
+
+	txt := RenderAuditText(rep)
+	if !strings.Contains(txt, "Certificate chain verified (TLS_AES_128_GCM_SHA256)") {
+		t.Fatalf("expected space before cipher suite in audit text:\n%s", txt)
+	}
+	if !strings.Contains(txt, "Open with metadata exposure") {
+		t.Fatalf("expected human-readable exposure posture in audit text:\n%s", txt)
+	}
+	if strings.Contains(strings.ToLower(txt), "epistemic") {
+		t.Fatalf("unexpected jargon 'epistemic' in audit text:\n%s", txt)
+	}
+	for _, lvl := range []string{"[Observed", "[Inferred", "[Theoretical"} {
+		if !strings.Contains(txt, lvl) {
+			t.Fatalf("missing explicit evidence level %q in audit text:\n%s", lvl, txt)
+		}
+	}
+
+	md := RenderAuditMarkdown(rep)
+	if !strings.Contains(md, "Open with metadata exposure") {
+		t.Fatalf("expected human-readable exposure posture in markdown:\n%s", md)
+	}
+}
+

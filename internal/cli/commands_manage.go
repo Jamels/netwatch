@@ -27,7 +27,7 @@ func newSessionsCmd(opts *globalOpts) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "sessions",
-		Short: "List or prune recorded sessions in SQLite",
+		Short: "List or prune recorded sessions",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rt, err := loadRuntime(cmd, opts)
 			if err != nil {
@@ -114,7 +114,7 @@ func newInspectCmd(opts *globalOpts) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "inspect <session-id>",
-		Short: "Inspect session statistics, markers, and events (supports 'latest' and 'previous')",
+		Short: "Show session summary, location markers, and events",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store, err := openStore(opts)
@@ -233,7 +233,7 @@ func newCompareCmd(opts *globalOpts) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "compare <session-a> <session-b>",
-		Short: "Compare two recorded sessions (supports 'latest' and 'previous')",
+		Short: "Compare two recorded sessions side by side",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store, err := openStore(opts)
@@ -298,7 +298,7 @@ func newTrendsCmd(opts *globalOpts) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "trends",
-		Short: "Analyze multi-session historical trends and detect regressions against baseline",
+		Short: "Analyze multi-session trends and regressions",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store, err := openStore(opts)
 			if err != nil {
@@ -368,7 +368,7 @@ func newExportCmd(opts *globalOpts) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "export <session-id>",
-		Short: "Export a recorded session as markdown, csv, json, or bundle",
+		Short: "Export a session to Markdown, CSV, JSON, or a full bundle",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store, err := openStore(opts)
@@ -399,7 +399,7 @@ func newDeleteCmd(opts *globalOpts) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "delete <session-id>",
-		Short: "Delete a recorded session from SQLite (requires confirmation or --yes)",
+		Short: "Delete a recorded session permanently",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store, err := openStore(opts)

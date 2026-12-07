@@ -13,9 +13,9 @@ import (
 func newAliasCmd(opts *globalOpts) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "alias",
-		Short: "Manage manual friendly names for access points and routers",
-		Long: "Assign, inspect, or remove friendly names for access point BSSIDs and router/gateway MACs or IPs.\n" +
-			"Aliases are stored locally in your NetWatch configuration file (0600) and are hidden in privacy-redacted exports by default.",
+		Short: "Manage friendly names for Wi-Fi APs and routers",
+		Long: "Assign, inspect, or remove friendly names for access points and routers.\n" +
+			"Names are stored in your local NetWatch config file (0600) and stay hidden in privacy mode.",
 	}
 	cmd.AddCommand(
 		newAliasListCmd(opts),

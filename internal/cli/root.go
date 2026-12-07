@@ -61,11 +61,10 @@ func NewRootCmd() *cobra.Command {
 
 	root := &cobra.Command{
 		Use:   "netwatch",
-		Short: "Network transparency, restrictive network analysis, and privacy awareness CLI",
+		Short: "Check what a network restricts and monitor connection quality",
 		Long: "NetWatch — Know your network.\n\n" +
-			"Analyze what networks restrict (DNS filtering, protocol reachability, TLS interception indicators,\n" +
-			"proxies, and captive portals), understand theoretical operator visibility, track policy changes over time,\n" +
-			"and pair transparency audits with Wi-Fi surveying, hardware identification, and latency monitoring.",
+			"Inspect DNS filtering, blocked ports, TLS interception, proxies, and captive portals,\n" +
+			"monitor Wi-Fi signal and latency over time, and export redacted reports.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -78,31 +77,42 @@ func NewRootCmd() *cobra.Command {
 	}
 
 	pf := root.PersistentFlags()
-	pf.StringVar(&opts.themeName, "theme", "", "UI theme: cyberpunk, minimal, light, mono, or custom theme name")
-	pf.BoolVar(&opts.noColor, "no-color", false, "Disable terminal color output (also honors NO_COLOR)")
-	pf.BoolVar(&opts.ascii, "ascii", false, "Use pure ASCII borders, meters, and sparklines")
-	pf.StringVar(&opts.configPath, "config", "", "Path to TOML configuration file")
-	pf.StringVar(&opts.dbPath, "db", "", "Path to SQLite session database")
-	pf.BoolVar(&opts.rawIdentifiers, "raw-identifiers", false, "Store and export raw SSIDs, BSSIDs, MACs, and IPs instead of pseudonyms (live TUI displays actual local identifiers by default)")
-	pf.BoolVar(&opts.livePrivacy, "privacy", false, "Enable screen-sharing privacy mode (mask SSIDs, BSSIDs, MACs, IPs, and aliases in live TUI)")
-	pf.BoolVar(&opts.upnp, "upnp", false, "Enable opt-in read-only UPnP IGD discovery for router manufacturer/model identification")
+	pf.StringVar(&opts.themeName, "theme", "", "Color theme: minimal (default), cyberpunk, light, mono, or custom")
+	pf.BoolVar(&opts.noColor, "no-color", false, "Disable color output (also honors NO_COLOR)")
+	pf.BoolVar(&opts.ascii, "ascii", false, "Use plain ASCII borders and charts")
+	pf.StringVar(&opts.configPath, "config", "", "Path to config file")
+	pf.StringVar(&opts.dbPath, "db", "", "Path to history database")
+	pf.BoolVar(&opts.rawIdentifiers, "raw-identifiers", false, "Store and export real SSIDs, MACs, and IPs instead of pseudonyms")
+	pf.BoolVar(&opts.livePrivacy, "privacy", false, "Mask network names, MACs, and IPs on screen")
+	pf.BoolVar(&opts.upnp, "upnp", false, "Enable opt-in UPnP discovery to identify router hardware")
+
+	root.AddGroup(
+		&cobra.Group{ID: "core", Title: "Network Check & Monitoring:"},
+		&cobra.Group{ID: "history", Title: "Saved Sessions & Reports:"},
+		&cobra.Group{ID: "setup", Title: "Setup & Diagnostics:"},
+	)
+
+	withGroup := func(group string, c *cobra.Command) *cobra.Command {
+		c.GroupID = group
+		return c
+	}
 
 	root.AddCommand(
-		newAuditCmd(opts),
-		newPoliciesCmd(opts),
-		newSurveyCmd(opts),
-		newMonitorCmd(opts),
-		newDemoCmd(opts),
-		newSessionsCmd(opts),
-		newInspectCmd(opts),
-		newReplayCmd(opts),
-		newCompareCmd(opts),
-		newTrendsCmd(opts),
-		newExportCmd(opts),
-		newDeleteCmd(opts),
-		newAliasCmd(opts),
-		newInterfacesCmd(opts),
-		newDoctorCmd(opts),
+		withGroup("core", newAuditCmd(opts)),
+		withGroup("core", newPoliciesCmd(opts)),
+		withGroup("core", newMonitorCmd(opts)),
+		withGroup("core", newSurveyCmd(opts)),
+		withGroup("core", newDemoCmd(opts)),
+		withGroup("history", newSessionsCmd(opts)),
+		withGroup("history", newInspectCmd(opts)),
+		withGroup("history", newReplayCmd(opts)),
+		withGroup("history", newCompareCmd(opts)),
+		withGroup("history", newTrendsCmd(opts)),
+		withGroup("history", newExportCmd(opts)),
+		withGroup("history", newDeleteCmd(opts)),
+		withGroup("setup", newAliasCmd(opts)),
+		withGroup("setup", newInterfacesCmd(opts)),
+		withGroup("setup", newDoctorCmd(opts)),
 		newVersionCmd(),
 		newCompletionCmd(root),
 	)
@@ -277,64 +287,52 @@ func runMainMenu(parentCtx context.Context, rt *runtimeCtx) error {
 		rt.cfg.General.LivePrivacy = menu.PrivacyMode()
 		rt.cfg.Probes.UPnPDiscoveryEnabled = menu.UPnPEnabled()
 
+		statusNote = ""
 		switch menu.Result() {
 		case tui.MenuActionExit, tui.MenuActionNone:
 			return nil
 		case tui.MenuActionTransparency:
 			if err := runInteractiveTransparency(parentCtx, rt); err != nil {
-				statusNote = "Transparency audit error: " + err.Error()
-			} else {
-				statusNote = "Returned from Network Transparency Audit"
+				statusNote = "Network check error: " + err.Error()
 			}
 		case tui.MenuActionPolicies:
 			if err := runInteractivePolicies(parentCtx, rt); err != nil {
 				statusNote = "Policy history error: " + err.Error()
-			} else {
-				statusNote = "Returned from Policy History"
 			}
 		case tui.MenuActionSurvey:
 			if err := runInteractiveMode(parentCtx, rt, captureOpts{
 				mode:   network.ModeSurvey,
 				record: true,
 			}); err != nil {
-				statusNote = "Survey exited: " + err.Error()
-			} else {
-				statusNote = "Returned from Building Survey"
+				statusNote = "Survey error: " + err.Error()
 			}
 		case tui.MenuActionMonitor:
 			if err := runInteractiveMode(parentCtx, rt, captureOpts{
 				mode: network.ModeDashboard,
 			}); err != nil {
-				statusNote = "Dashboard exited: " + err.Error()
-			} else {
-				statusNote = "Returned from Live Dashboard"
+				statusNote = "Monitor error: " + err.Error()
 			}
 		case tui.MenuActionDemo:
 			if err := runInteractiveMode(parentCtx, rt, captureOpts{
 				mode:   network.ModeDemo,
 				isDemo: true,
 			}); err != nil {
-				statusNote = "Demo exited: " + err.Error()
-			} else {
-				statusNote = "Returned from Synthetic Demo"
+				statusNote = "Demo error: " + err.Error()
 			}
 		case tui.MenuActionAliases:
-			if err := runInteractiveAliasManager(parentCtx, rt); err != nil {
-				statusNote = "Alias manager error: " + err.Error()
-			} else {
-				statusNote = "Updated local aliases"
+			modified, err := runInteractiveAliasManager(parentCtx, rt)
+			if err != nil {
+				statusNote = "Device names error: " + err.Error()
+			} else if modified {
+				statusNote = "Saved device names"
 			}
 		case tui.MenuActionSessions:
 			if err := runInteractiveSessionsBrowser(parentCtx, rt); err != nil {
 				statusNote = "Sessions error: " + err.Error()
-			} else {
-				statusNote = "Returned from Sessions & Replay"
 			}
 		case tui.MenuActionDoctor:
 			if err := runInteractiveDoctor(parentCtx, rt); err != nil {
-				statusNote = "Doctor error: " + err.Error()
-			} else {
-				statusNote = "Returned from System Doctor"
+				statusNote = "System check error: " + err.Error()
 			}
 		}
 	}
@@ -419,12 +417,15 @@ func loadMenuPreview(ctx context.Context, rt *runtimeCtx) tui.MenuPreview {
 		if list, err := st.ListSessions(500); err == nil {
 			prev.SessionCount = len(list)
 		}
+		if audits, err := st.ListPolicyAudits(500); err == nil {
+			prev.AuditCount = len(audits)
+		}
 		_ = st.Close()
 	}
 	return prev
 }
 
-func runInteractiveAliasManager(parentCtx context.Context, rt *runtimeCtx) error {
+func runInteractiveAliasManager(parentCtx context.Context, rt *runtimeCtx) (bool, error) {
 	cfg, _, err := loadOrInitConfigForWrite(rt.opts.configPath)
 	if err == nil {
 		rt.cfg.Aliases = cfg.Aliases.Clone()
@@ -476,7 +477,7 @@ func runInteractiveAliasManager(parentCtx context.Context, rt *runtimeCtx) error
 				return err
 			}
 			if !c.RemoveAlias(key) {
-				return fmt.Errorf("no alias matching %q", key)
+				return fmt.Errorf("no device name matching %q", key)
 			}
 			if err := c.Save(path); err != nil {
 				return err
@@ -487,7 +488,7 @@ func runInteractiveAliasManager(parentCtx context.Context, rt *runtimeCtx) error
 	})
 	prog := tea.NewProgram(model, tea.WithContext(parentCtx), tea.WithColorProfile(rt.th.Profile))
 	_, err = prog.Run()
-	return err
+	return model.Modified(), err
 }
 
 func runInteractiveSessionsBrowser(parentCtx context.Context, rt *runtimeCtx) error {
@@ -626,11 +627,6 @@ func runInteractiveMode(parentCtx context.Context, rt *runtimeCtx, copts capture
 		defer dCancel()
 	}
 
-	engDone := make(chan error, 1)
-	go func() {
-		engDone <- eng.Run(ctx)
-	}()
-
 	model := tui.NewDashboardModel(tui.DashboardOptions{
 		Engine:      eng,
 		Theme:       rt.th,
@@ -719,7 +715,7 @@ func runInteractiveMode(parentCtx context.Context, rt *runtimeCtx, copts capture
 					return err
 				}
 				if !cfg.RemoveAlias(key) {
-					return fmt.Errorf("no alias matching %q", key)
+					return fmt.Errorf("no device name matching %q", key)
 				}
 				if err := cfg.Save(path); err != nil {
 					return err
@@ -730,6 +726,11 @@ func runInteractiveMode(parentCtx context.Context, rt *runtimeCtx, copts capture
 			},
 		},
 	})
+
+	engDone := make(chan error, 1)
+	go func() {
+		engDone <- eng.Run(ctx)
+	}()
 
 	prog := tea.NewProgram(model, tea.WithContext(ctx), tea.WithColorProfile(rt.th.Profile))
 	_, runErr := prog.Run()
