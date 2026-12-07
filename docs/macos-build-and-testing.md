@@ -42,9 +42,9 @@ CGO_ENABLED=1 go test -race ./internal/...
 Run these checks on real hardware (macOS laptop with native `CGO_ENABLED=1` build, and Linux laptop with Wi-Fi + `nl80211`):
 
 ### A. Launch & Guided Menu
-- [ ] Run `./netwatch` with no arguments: verify the persistent numbered Main Menu opens with live connection preview bar.
-- [ ] Press `1`–`6` and verify quitting each sub-workflow (`Q` / `Esc`) returns cleanly to the Main Menu.
-- [ ] Press `0` / `Q` from the Main Menu to exit cleanly.
+- [ ] Run `./netwatch` with no arguments: verify the Main Menu opens with a live connection bar and 5 numbered workflows (`1`–`5`).
+- [ ] Press `1`–`5` (plus `A` for Device Names and `D` for Demo) and verify quitting each sub-workflow (`Q` / `Esc`) returns cleanly to the Main Menu.
+- [ ] Press `0`, `Q`, or `Esc` from the Main Menu to exit cleanly.
 
 ### B. Wi-Fi, Security & Router Identification
 - [ ] Connect to a Wi-Fi network and run `./netwatch doctor`: verify `Wireless` reports `CoreWLAN` (macOS) or `nl80211` (Linux), `Gateway/OUI` resolves gateway MAC + IEEE OUI vendor, and `OUI Database` reports `40,633` entries.
@@ -55,7 +55,7 @@ Run these checks on real hardware (macOS laptop with native `CGO_ENABLED=1` buil
 
 ### C. Aliases & Privacy Separation
 - [ ] Press `A` inside Survey and assign an AP alias and a Router alias; verify they appear immediately in the live view.
-- [ ] Open Main Menu -> `4` (Alias Manager): verify list, add, edit, and delete persist to `~/.config/netwatch/config.toml` (`0600` permissions).
+- [ ] Open Main Menu -> `A` (Device Names): verify list, add, edit, and delete persist to `~/.config/netwatch/config.toml` (`0600` permissions).
 - [ ] Press `S` (or launch with `--privacy`): verify `[PRIVACY]` badge appears and live SSID, BSSID, MAC, Gateway IP, and aliases are masked.
 - [ ] Export the recorded survey (`./netwatch export latest --format bundle`) WITHOUT `--raw-identifiers`: verify exported `report.md`, `samples.csv`, and SQLite DB contain `NET-01`, `AP-01`, `GW-01`, `MAC-01` and **zero** raw SSIDs, BSSIDs, IPs, or manual aliases.
 

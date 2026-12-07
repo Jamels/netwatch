@@ -2,128 +2,82 @@
 
 **Know your network.**
 
-NetWatch is a cross-platform, local-first **network transparency, restrictive network analysis, and privacy awareness** CLI and terminal UI for macOS and Linux. Understand what the networks you connect to restrict (DNS filtering, blocked protocols, TLS certificate interception indicators, proxies, and captive portals), what connection metadata may be observable to network operators (clearly separating observed evidence, inferred behavior, theoretical visibility, and unknown capabilities), and how connection policies change over time — backed by supporting Wi-Fi RF surveying, hardware identification, and latency monitoring.
+NetWatch checks what a Wi-Fi or wired network exposes, blocks, or alters, and monitors signal quality and latency over time. Everything runs locally from a single Go binary with privacy-first defaults—raw SSIDs, MAC addresses, and IPs are pseudonymized before touching disk or reports unless you explicitly opt in.
 
-## How NetWatch Differs from Existing Tools
+<p align="center">
+  <img src="docs/screenshots/main-menu.png" alt="NetWatch Main Menu" width="850">
+</p>
 
-| Tool | Primary Strength | How NetWatch Complements / Differentiates |
-|---|---|---|
-| `wavemon` | Live Linux ncurses Wi-Fi stats | Cross-platform (macOS + Linux), centers on network transparency & policy auditing while pairing RF stats with gateway/external/DNS probes, SQLite history, and Markdown reports |
-| `mtr` / `trippy` | Continuous per-hop traceroute | Pairs local-hop vs. upstream latency isolation with DNS/TLS/proxy/captive transparency audits and deterministic diagnostics |
-| `gping` | Real-time ping graphs | Adds multi-metric telemetry (RSSI, SNR, link rate, GW + Ext + DNS RTT, packet loss), policy fingerprinting, and report generation |
-| `NetSpot` / `WiFi Explorer` | Commercial GUI site surveys & heatmaps | Open-source, keyboard-first CLI/TUI with zero accounts, privacy-preserving pseudonymization by default, and Git/Obsidian-ready Markdown exports |
-| `iperf3` | Active bulk throughput benchmarking | Non-invasive transparency probes + passive metadata by default; optionally invokes `iperf3` only when explicitly requested with `--iperf-server` |
+## Quick Start
 
-## Core Workflow
-
-1. Launch NetWatch (`netwatch`) to open the persistent, guided numbered main menu (`1` Network Transparency Audit, `2` Policy History & Compare, `3` Building Survey, `4` Live Monitor, `5` Synthetic Demo, `6` Alias Manager, `7` Sessions & Replay, `8` System Doctor).
-2. Choose `1` (or run `netwatch audit`) to run a bounded, non-invasive transparency check against approved destinations (DNS filtering, protocol reachability, TLS cert chain inspection, local/transparent proxies, and captive portals) and view epistemic `[OBSERVED]` / `[INFERRED]` / `[THEORETICAL]` / `[UNKNOWN]` findings.
-3. Choose `2` (or run `netwatch policies list` / `netwatch policies diff`) to track policy changes over time and compare authorized networks.
-4. Use supporting **Building Survey** (`3`) and **Live Monitor** (`4`) modes to inspect live SSID, security, router identity, connection status, RSSI, gateway/external latency, and room markers (`[M]`).
-5. Export standalone Markdown reports, policy comparisons, or full chart bundles:
-   ```bash
-   netwatch audit --format markdown --output audit.md
-   netwatch policies diff previous latest --format markdown
-   netwatch export latest --format bundle
-   ```
-
-## Installation & Building From Source
-
-### Homebrew (macOS & Linux)
-
-A ready-to-use formula is provided at [`packaging/homebrew/netwatch.rb`](packaging/homebrew/netwatch.rb). For native macOS **CoreWLAN** Wi-Fi telemetry (`CGO_ENABLED=1`), build from source or use `--HEAD`:
+Build from source (Go 1.26+):
 
 ```bash
-brew install --build-from-source ./packaging/homebrew/netwatch.rb
-```
-
-### Building From Source
-
-Requires Go 1.26+ (or Go 1.24+ with `GOTOOLCHAIN=auto`). Pure Go on Linux (`CGO_ENABLED=0` works cleanly); native CGo builds on macOS link against `CoreWLAN`, `CoreLocation`, and `Foundation`. See [docs/macos-build-and-testing.md](docs/macos-build-and-testing.md) for exact native macOS CoreWLAN build instructions and the physical-device testing checklist.
-
-```bash
-git clone https://github.com/Jamels/netwatch.git
-cd netwatch
 make build
-./netwatch doctor
 ```
 
-## CLI Reference
-
-```text
-netwatch                              Launch persistent guided numbered main menu
-netwatch audit [flags]                Run non-invasive network transparency & restriction audit
-netwatch policies <list|diff>         List policy audits or compare authorized networks
-netwatch survey [flags]               Start live interactive (or headless) building survey
-netwatch monitor [flags]              Monitor stability (interactive or --headless)
-netwatch demo [flags]                 Synthetic multi-room walkthrough (explicitly labeled)
-netwatch sessions [flags]             List or prune SQLite sessions
-netwatch inspect <session-id>         Inspect session stats, markers, and events
-netwatch replay <session-id>          Replay a recorded session in the TUI
-netwatch compare <a> <b>              Compare two sessions (text, markdown, json)
-netwatch trends [flags]               Analyze historical trends & regressions
-netwatch export <session-id>          Export markdown, csv, json, or bundle
-netwatch delete <session-id>          Delete a recorded session (--yes for non-TTY)
-netwatch alias <subcommand>           Manage manual AP & router aliases (list/set-ap/set-router/remove)
-netwatch interfaces                   List interfaces and default route (redacted by default)
-netwatch doctor                       Read-only environment, permission, and probe check
-netwatch version                      Show build & runtime version
-netwatch completion [bash|zsh|fish]   Generate shell completion scripts
-```
-
-Global flags: `--theme <cyberpunk|minimal|light|mono|custom>`, `--no-color`, `--ascii`, `--config <path>`, `--db <path>`, `--privacy` (mask live TUI identifiers for screen sharing), `--upnp` (opt-in read-only router IGD discovery), `--raw-identifiers` (store/export unredacted identifiers).
-
-### Examples
+Launch the interactive terminal interface:
 
 ```bash
-netwatch survey --name home-survey --location Office
-netwatch --upnp --privacy
-netwatch alias set-ap 02:11:22:33:44:55 "Office AP"
-netwatch alias set-router 192.0.2.1 "Edge Gateway"
-netwatch monitor --headless --duration 30m --interval 2s
-netwatch export latest --format markdown --output report.md
-netwatch export latest --format bundle --output ./home-survey-bundle
-netwatch compare latest previous --format markdown
-netwatch --theme minimal --ascii
+./netwatch
 ```
 
-## Keyboard Shortcuts (Dashboard)
+Try the layout with clearly labeled synthetic data before running live probes:
 
-| Key | Action |
-|---|---|
-| `M` | Mark physical location (sampling continues uninterrupted) |
-| `I` | Open Network & Topology Identity Inspector |
-| `D` | Open Signal Distribution, Location Health & Correlations |
-| `A` | Assign/manage friendly name aliases for APs & routers |
-| `S` | Toggle Screen-Sharing Privacy Mode (`[PRIVACY]` badge) |
-| `R` | Start or stop SQLite recording |
-| `P` | Pause or resume sampling |
-| `E` | Export session (`markdown`, `csv`, `json`, `bundle`) |
-| `Tab` | Cycle panel focus |
-| `Left` / `Right` | Cycle single-chart telemetry series (RSSI / GW / Ext / Loss) |
-| `Up` / `Down` | Scroll event log |
-| `?` | Show keyboard shortcuts |
-| `Esc` | Dismiss active dialog |
-| `Q` / `Ctrl+C` | Safely stop and exit |
+```bash
+./netwatch demo
+```
 
-## Privacy & Security
+Or run a quick non-interactive check of your current connection:
 
-NetWatch separates **live local visibility** from **recording/export privacy**: the interactive dashboard displays your actual local SSID, AP BSSID/vendor, gateway IP/MAC, router maker/model, and manual aliases locally by default (press `S` or pass `--privacy` to mask everything for screen sharing), while SQLite recordings, exports, `doctor`, and `interfaces` pseudonymize SSIDs (`NET-01`), BSSIDs (`AP-01`), MACs (`MAC-01`), IPs (`GW-01`, `LOCAL-IP-01`, `PUB-IP-01`), and strip manual aliases unless `--raw-identifiers` is explicitly passed. SQLite databases, configs, and exported files use owner-only (`0600`) permissions. See [docs/privacy-and-security.md](docs/privacy-and-security.md).
+```bash
+./netwatch audit
+```
+
+## What You Can Do
+
+- **Check a network before trusting it (`Network Check` / `audit`)** — Inspect DNS filtering or sinkholing, reachable service ports (`80`, `443`, `853`, `22`), TLS certificate verification and interception clues, transparent proxies, and captive portals. Every finding clearly labels whether it is directly observed, inferred, theoretical, or unknown.
+- **Monitor stability or map a space (`Live Monitor` / `monitor` / `survey`)** — Track gateway latency, external RTT, packet loss, and Wi-Fi signal quality (`RSSI`, noise, band/channel, BSSID, AP/router OUI vendor, and opt-in UPnP hardware details) with debounced roam, drop, and latency spike events.
+- **Compare changes across networks and time (`policies`, `compare`, `trends`, `replay`)** — Review saved policy checks side by side, replay recorded sessions timeline-by-timeline, and detect cross-session performance regressions.
+- **Export portable reports (`export`)** — Save clean Markdown reports, RFC 4180 CSVs, JSON metadata, and local SVG signal/latency charts with overwrite protection and `0600` file permissions.
+
+<p align="center">
+  <img src="docs/screenshots/network-check.png" alt="NetWatch Network Check" width="850">
+</p>
+<p align="center">
+  <img src="docs/screenshots/live-monitor.png" alt="NetWatch Live Monitor" width="850">
+</p>
+
+## Everyday Commands
+
+| Command | What It Does |
+|---------|--------------|
+| `netwatch` | Open the interactive Main Menu |
+| `netwatch audit` | Check DNS filtering, ports, TLS certificates, proxies, and captive portals |
+| `netwatch monitor` | Watch live network quality and events in the TUI (add `--headless` for CLI-only) |
+| `netwatch survey --location Office` | Record a multi-room Wi-Fi and latency survey |
+| `netwatch policies diff latest previous` | Compare changes between the two most recent network checks |
+| `netwatch replay latest` | Interactively replay the most recent recorded session |
+| `netwatch export latest --format bundle` | Export Markdown, CSV, JSON, and local SVG charts to a directory |
+| `netwatch doctor` | Verify routes, permissions, Wi-Fi backend, and probe availability |
+
+See the full **[CLI & Keyboard Reference](docs/cli-reference.md)** for every command, flag, configuration path, and keyboard shortcut.
+
+## Privacy & Measurement Principles
+
+- **Privacy before storage**: Raw SSIDs, BSSIDs, gateway MACs, IPs, and custom aliases are hashed into consistent pseudonyms (`NET-01`, `AP-01`, `GW-01`) before being saved to SQLite or exported unless `--raw-identifiers` is explicitly set. Press `S` anytime in the TUI to mask screen output while screen-sharing.
+- **No fabricated metrics**: Unsupported hardware metrics (such as RSSI on wired Ethernet or noise floor when unavailable) are marked explicitly rather than guessed or zero-filled. Router models are never guessed from MAC addresses.
+- **Bounded, non-invasive checks**: `audit` probes only approved endpoints and never attempts to bypass restrictions or capture third-party traffic.
+
+> **macOS note:** macOS restricts Wi-Fi SSID and BSSID access via Location Services. Grant Terminal/iTerm permission when prompted, or build with CGo enabled per [macOS Build & Testing](docs/macos-build-and-testing.md).
 
 ## Documentation
 
-- [Architecture](docs/architecture.md)
-- [Platform Capabilities Matrix](docs/platform-capabilities.md)
-- [Statistics & Event Detection](docs/statistics-and-events.md)
-- [Privacy & Security](docs/privacy-and-security.md)
-- [Themes & Accessibility](docs/themes.md)
-- [Native macOS CoreWLAN Build & Testing Checklist](docs/macos-build-and-testing.md)
-- [Sample Synthetic Report (`netwatch demo`)](docs/sample-report.md)
-- [Development Roadmap & Backlog](docs/ROADMAP.md)
-- [Contributor Guide](AGENTS.md)
-- [Changelog](CHANGELOG.md)
-- [Third-Party Notices & OUI Licensing](THIRD_PARTY_NOTICES.md)
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+- [CLI & Keyboard Reference](docs/cli-reference.md) — Complete subcommand flags, config files, and TUI shortcuts
+- [Privacy & Security](docs/privacy-and-security.md) — Pseudonymization model, file permissions (`0700`/`0600`), and outbound probe policy
+- [Platform Capabilities](docs/platform-capabilities.md) — Linux (`nl80211`, `iw`, sysfs) vs. macOS (`CoreWLAN`, BSD routing) vs. wired fallback
+- [Statistics & Events](docs/statistics-and-events.md) — Attempted-probe packet loss, nearest-rank P95, and debounced event rules
+- [Themes & Accessibility](docs/themes.md) — `minimal` (default), `cyberpunk`, `light`, `mono`, custom TOML, `--no-color`, `--ascii`
+- [Architecture](docs/architecture.md) — Package layout, sampling isolation, and SQLite storage model
+- [macOS Build & Testing](docs/macos-build-and-testing.md) — CGo CoreWLAN build steps and manual QA checklist
+- [Sample Report](docs/sample-report.md) — Generated Markdown report from deterministic demo telemetry

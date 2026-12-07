@@ -56,7 +56,7 @@ internal/
   tui/                 Bubble Tea v2 + Lip Gloss v2 + Bubbles v2 transparency dashboard, survey, alias/identity/dist modals
   cli/                 Cobra commands (audit, policies, survey, monitor, trends, alias, doctor), TTY gating, completions
 tests/                 Black-box binary end-to-end integration tests
-docs/                  Architecture, capabilities matrix, statistics/events spec, privacy/security spec, roadmap, screenshots
+docs/                  CLI reference, architecture, capabilities matrix, statistics/events spec, privacy/security spec, screenshots
 ```
 
 ## Non-Negotiable Engineering Rules

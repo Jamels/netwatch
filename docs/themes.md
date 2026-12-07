@@ -2,31 +2,33 @@
 
 NetWatch centralizes all visual styling in `internal/theme`.
 
-## Default Cyberpunk Design Tokens
+## Default Minimal Design Tokens
+
+`minimal` is the default theme, pairing a calm dark-slate canvas with restrained status colors and rounded panel borders (`╭─╮│╰─╯`).
 
 | Role | Hex | Usage |
 |---|---|---|
-| Background | `#090D12` | Primary canvas & SVG plot background |
-| Secondary surface | `#111820` | Modal overlays & SVG inner chart area |
-| Borders | `#263440` | Thin angular panel rules |
-| Primary accent | `#00E5FF` | Wordmark, active telemetry plots & sparklines |
-| Secondary accent | `#FFCC00` | Focused panel border, location marker, key caps |
-| Healthy | `#39FF88` | Good RF signal, `[ONLINE]`, `0%` packet loss |
-| Warning | `#FFB020` | Fair signal, weak-signal threshold, `WARN` events |
-| Critical | `#FF4057` | Weak signal, packet loss, `[OFFLINE]`, `CRIT` events |
-| Foreground | `#E2E8F0` | Primary measurements & text |
-| Muted foreground | `#94A3B8` | Labels, timestamps, axis ticks |
+| Background | `#0F141A` | Primary canvas & SVG plot background |
+| Secondary surface | `#161D26` | Modal overlays & SVG inner chart area |
+| Borders | `#2D3A48` | Clean rounded panel rules |
+| Primary accent | `#58A6FF` | Primary action highlight, active plots & sparklines |
+| Secondary accent | `#E2B93B` | Secondary series, gateway RTT & location markers |
+| Healthy | `#3FB950` | Good RF signal, `Online`, `0%` packet loss |
+| Warning | `#D29922` | Fair signal, weak-signal threshold, `WARN` events |
+| Critical | `#F85149` | Weak signal, packet loss, `Offline`, `CRIT` events |
+| Foreground | `#E6EDF3` | Primary measurements, key caps & primary text |
+| Muted foreground | `#8B949E` | Secondary labels, timestamps, axis ticks |
 
 ## Built-in Themes
 
-- `cyberpunk` (default)
-- `minimal` (restrained cool slate)
+- `minimal` (default — calm dark slate)
+- `cyberpunk` (high-energy cyan/amber terminal aesthetic via `--theme cyberpunk`)
 - `light` (high-contrast daylight terminal)
 - `mono` (achromatic / monochrome terminals)
 
 ## Accessibility & Compatibility
 
-- **Never color-only**: Every metric status and event renders explicit labels (`GOOD`/`FAIR`/`WEAK`, `[ONLINE]`/`[OFFLINE]`, `INIT`/`INFO`/`ROAM`/`WARN`/`CRIT`).
+- **Never color-only**: Every metric status and event renders explicit text labels (`Good`/`Fair`/`Weak`, `Online`/`Offline`, `Observed`/`Inferred`/`Theoretical`/`Unknown`, `INIT`/`INFO`/`ROAM`/`WARN`/`CRIT`).
 - **Color Downsampling**: Automatically adapts across TrueColor (24-bit), ANSI 256, ANSI 16, and plain text via `colorprofile.Detect`.
 - **No-Color Mode**: `--no-color`, `NO_COLOR=1`, or `TERM=dumb` strips all ANSI escape sequences.
 - **ASCII Mode**: `--ascii` replaces Unicode box borders, block bars, and sparklines with pure 7-bit ASCII (`+-+|`, `#-`, `._-=+*#%`).
