@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Jamels/netwatch/internal/privacy"
@@ -65,7 +68,7 @@ func TestRedactCIDR(t *testing.T) {
 func TestRootCommandHasAllRequiredSubcommands(t *testing.T) {
 	root := NewRootCmd()
 	want := []string{
-		"audit", "policies", "survey", "monitor", "demo", "sessions", "inspect", "replay",
+		"diagnose", "audit", "policies", "survey", "monitor", "demo", "sessions", "inspect", "replay",
 		"compare", "trends", "export", "delete", "alias", "interfaces", "doctor", "version", "completion",
 	}
 	seen := map[string]bool{}
@@ -131,5 +134,45 @@ func TestAliasCommandCRUDAndPermissions(t *testing.T) {
 	_, err = run("alias", "remove", "a4:2b:8c:01:02:0f")
 	if got := ExitCode(err); got != ExitNotFound {
 		t.Fatalf("expected ExitNotFound (%d) on missing key removal, got %d (err=%v)", ExitNotFound, got, err)
+	}
+}
+
+func TestDiagnoseEmbeddedRootLoopback(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	for _, key := range []string{"ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"} {
+		t.Setenv(key, "")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	run := func(args ...string) (string, error) {
+		cmd := NewRootCmd()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs(args)
+		err := cmd.ExecuteContext(t.Context())
+		return out.String(), err
+	}
+	out, err := run("diagnose", "trace", srv.URL)
+	if err != nil {
+		t.Fatalf("trace: %v %s", err, out)
+	}
+	if !json.Valid([]byte(out)) || !strings.Contains(out, "204") {
+		t.Fatalf("unexpected trace report: %s", out)
+	}
+	out, err = run("diagnose", "sessions", "list")
+	if err != nil {
+		t.Fatalf("sessions: %v %s", err, out)
+	}
+	if strings.TrimSpace(out) == "" {
+		t.Fatal("empty session list")
+	}
+	if _, err = run("--privacy", "diagnose", "doctor"); err == nil {
+		t.Fatal("unsupported privacy flag accepted")
 	}
 }

@@ -7,7 +7,7 @@
 ### Prerequisites
 - macOS 13+ (tested target: macOS 14 Sonoma / 15 Sequoia on Apple Silicon or Intel)
 - Xcode Command Line Tools (`xcode-select --install`)
-- Go 1.26+ (`brew install go`)
+- Go 1.27.4+ (`brew install go`)
 
 ### Build Commands
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	diagcli "github.com/Jamels/netwatch/internal/diagnose/cli"
 	"github.com/spf13/cobra"
 
 	"github.com/Jamels/netwatch/internal/config"
@@ -113,6 +114,7 @@ func NewRootCmd() *cobra.Command {
 		withGroup("setup", newAliasCmd(opts)),
 		withGroup("setup", newInterfacesCmd(opts)),
 		withGroup("setup", newDoctorCmd(opts)),
+		withGroup("setup", diagcli.NewCommand()),
 		newVersionCmd(),
 		newCompletionCmd(root),
 	)
@@ -187,24 +189,24 @@ func openStore(opts *globalOpts) (*storage.Store, error) {
 
 func toSessionConfig(cfg config.Config) network.SessionConfig {
 	return network.SessionConfig{
-		IntervalMs:            cfg.Sampling.Interval.Duration.Milliseconds(),
-		DNSIntervalMs:         cfg.Sampling.DNSInterval.Duration.Milliseconds(),
-		ProbeTimeoutMs:        cfg.Sampling.ProbeTimeout.Duration.Milliseconds(),
-		ProbeMode:             cfg.Probes.ProbeMode,
-		ExternalTarget:        cfg.Probes.ExternalTarget,
-		ExternalDisabled:      cfg.Probes.DisableExternalProbe,
-		DNSTarget:             cfg.Probes.DNSTarget,
-		DNSDisabled:           cfg.Probes.DisableDNSProbe,
-		PublicIPEnabled:       cfg.Probes.PublicIPEnabled,
-		NearbyScanEnabled:     cfg.Probes.NearbyScanEnabled,
+		IntervalMs:           cfg.Sampling.Interval.Duration.Milliseconds(),
+		DNSIntervalMs:        cfg.Sampling.DNSInterval.Duration.Milliseconds(),
+		ProbeTimeoutMs:       cfg.Sampling.ProbeTimeout.Duration.Milliseconds(),
+		ProbeMode:            cfg.Probes.ProbeMode,
+		ExternalTarget:       cfg.Probes.ExternalTarget,
+		ExternalDisabled:     cfg.Probes.DisableExternalProbe,
+		DNSTarget:            cfg.Probes.DNSTarget,
+		DNSDisabled:          cfg.Probes.DisableDNSProbe,
+		PublicIPEnabled:      cfg.Probes.PublicIPEnabled,
+		NearbyScanEnabled:    cfg.Probes.NearbyScanEnabled,
 		UPnPDiscoveryEnabled: cfg.Probes.UPnPDiscoveryEnabled,
-		IperfServer:           cfg.Probes.IperfServer,
-		WeakSignalDBm:         cfg.Thresholds.WeakSignalDBm,
-		HighLatencyExtMs:      cfg.Thresholds.HighLatencyExtMs,
-		HighLatencyGWMs:       cfg.Thresholds.HighLatencyGWMs,
-		PacketLossWarnPct:     cfg.Thresholds.PacketLossWarnPct,
-		PacketLossWindow:      cfg.Thresholds.PacketLossWindow,
-		DisconnectThreshold:   cfg.Thresholds.DisconnectSamples,
+		IperfServer:          cfg.Probes.IperfServer,
+		WeakSignalDBm:        cfg.Thresholds.WeakSignalDBm,
+		HighLatencyExtMs:     cfg.Thresholds.HighLatencyExtMs,
+		HighLatencyGWMs:      cfg.Thresholds.HighLatencyGWMs,
+		PacketLossWarnPct:    cfg.Thresholds.PacketLossWarnPct,
+		PacketLossWindow:     cfg.Thresholds.PacketLossWindow,
+		DisconnectThreshold:  cfg.Thresholds.DisconnectSamples,
 	}
 }
 
@@ -329,6 +331,25 @@ func runMainMenu(parentCtx context.Context, rt *runtimeCtx) error {
 		case tui.MenuActionSessions:
 			if err := runInteractiveSessionsBrowser(parentCtx, rt); err != nil {
 				statusNote = "Sessions error: " + err.Error()
+			}
+		case tui.MenuActionDiagnose:
+			if rt.cfg.General.LivePrivacy {
+				statusNote = "Diagnose does not mask live screen details; disable screen-sharing privacy only when safe"
+				continue
+			}
+			cmd := diagcli.NewCommand()
+			args := []string{}
+			if rt.cfg.General.NoColor {
+				args = append(args, "--no-color")
+			}
+			if rt.cfg.General.ASCII {
+				args = append(args, "--ascii")
+			}
+			cmd.SetArgs(args)
+			if err := cmd.ExecuteContext(parentCtx); err != nil {
+				statusNote = "Diagnostics error: " + err.Error()
+			} else {
+				statusNote = "Returned from Endpoint Diagnostics"
 			}
 		case tui.MenuActionDoctor:
 			if err := runInteractiveDoctor(parentCtx, rt); err != nil {

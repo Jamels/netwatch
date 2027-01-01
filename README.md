@@ -10,7 +10,7 @@ NetWatch checks what a Wi-Fi or wired network exposes, blocks, or alters, and mo
 
 ## Quick Start
 
-Build from source (Go 1.26+):
+Build from source (Go 1.27.4+):
 
 ```bash
 make build
@@ -59,9 +59,49 @@ Or run a quick non-interactive check of your current connection:
 | `netwatch policies diff latest previous` | Compare changes between the two most recent network checks |
 | `netwatch replay latest` | Interactively replay the most recent recorded session |
 | `netwatch export latest --format bundle` | Export Markdown, CSV, JSON, and local SVG charts to a directory |
+| `netwatch diagnose` | Guided endpoint diagnostics using the TRACR engine |
 | `netwatch doctor` | Verify routes, permissions, Wi-Fi backend, and probe availability |
 
 See the full **[CLI & Keyboard Reference](docs/cli-reference.md)** for every command, flag, configuration path, and keyboard shortcut.
+
+## Endpoint Diagnostics
+
+The TRACR engine is available in the same binary as NetWatch. Menu option 6 opens
+its guided interface; the command line also exposes:
+
+```text
+netwatch diagnose demo
+netwatch diagnose trace <url>
+netwatch diagnose network <url>
+netwatch diagnose cert <https-url>
+netwatch diagnose survey --profile <profile.json>
+netwatch diagnose profile run <profile.json>
+netwatch diagnose sessions list
+netwatch diagnose export <id>
+netwatch diagnose compare <id-a> <id-b>
+```
+
+Use only authorised targets. The demo is synthetic and offline.
+Diagnostic settings and records are separate from NetWatch survey/policy
+history; nothing is migrated from the former TRACR installation. Run
+`netwatch diagnose doctor` to display the new storage path. Diagnostics has
+its own redacted reports and retention settings; NetWatch's `--db`,
+`--config`, `--privacy`, `--raw-identifiers` and `--upnp` flags do not apply
+and are rejected when explicitly supplied. The main menu blocks Diagnose
+while NetWatch screen-sharing privacy is enabled.
+
+The diagnostic engine is imported from TRACR (cached upstream revision
+`1172e04`), with its license preserved in `internal/diagnose/LICENSE`.
+Existing NetWatch and TRACR installations and databases need no changes.
+
+NetWatch uses local advisory lock files alongside each database to prevent
+a second process from mistaking a recording for an interruption. Keep those
+files in place and avoid running an older NetWatch binary against the same
+database while the new version is recording. Existing stored audit reports
+are not retroactively sanitised; new redacted host labels are session-local,
+so comparison of older raw target labels with newer ones may be less precise.
+
+
 
 ## Privacy & Measurement Principles
 
