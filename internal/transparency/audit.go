@@ -34,12 +34,12 @@ type AuditorOptions struct {
 	ApprovedHTTPCheckURL string
 	ApprovedProtocols    []ApprovedProtocolTarget
 
-	LookupIP  func(ctx context.Context, host string) ([]net.IP, error)
-	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
-	DialTLS   func(ctx context.Context, addr string, cfg *tls.Config) (tls.ConnectionState, error)
-	HTTPGet   func(ctx context.Context, rawURL string) (statusCode int, headers http.Header, bodySnippet string, err error)
-	Getenv    func(string) string
-	SysProxy  func(ctx context.Context) string
+	LookupIP func(ctx context.Context, host string) ([]net.IP, error)
+	Dial     func(ctx context.Context, network, addr string) (net.Conn, error)
+	DialTLS  func(ctx context.Context, addr string, cfg *tls.Config) (tls.ConnectionState, error)
+	HTTPGet  func(ctx context.Context, rawURL string) (statusCode int, headers http.Header, bodySnippet string, err error)
+	Getenv   func(string) string
+	SysProxy func(ctx context.Context) string
 }
 
 // DefaultApprovedProtocols returns the default non-invasive reachability targets.
@@ -435,7 +435,7 @@ func auditProxyAndCaptive(ctx context.Context, opts AuditorOptions) (ProxyAuditR
 	px := ProxyAuditResult{Level: EvidenceObserved}
 	for _, key := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"} {
 		if v := strings.TrimSpace(opts.Getenv(key)); v != "" {
-			px.ConfiguredEnvVars = append(px.ConfiguredEnvVars, fmt.Sprintf("%s=%s", key, privacy.SanitizeTerminal(v)))
+			px.ConfiguredEnvVars = append(px.ConfiguredEnvVars, key+"=[configured]")
 		}
 	}
 	if opts.SysProxy != nil {
@@ -468,7 +468,7 @@ func auditProxyAndCaptive(ctx context.Context, opts AuditorOptions) (ProxyAuditR
 			cp.Detected = true
 			cp.Level = EvidenceObserved
 			cp.RedirectURL = privacy.SanitizeTerminal(hdrs.Get("Location"))
-			cp.Summary = fmt.Sprintf("HTTP %d redirect observed (-> %s); captive portal or policy block page likely", code, cp.RedirectURL)
+			cp.Summary = fmt.Sprintf("HTTP %d redirect observed; captive portal or policy block page likely", code)
 		case code == 204:
 			cp.Detected = false
 			cp.Level = EvidenceObserved
@@ -710,16 +710,85 @@ func SanitizeAuditReport(rep *AuditReport, p *privacy.Pseudonymizer) {
 	if rep.GatewayIP != "" {
 		rep.GatewayIP = p.GatewayIP(rep.GatewayIP)
 	}
-	if rep.CaptivePortal.RedirectURL != "" {
-		rep.CaptivePortal.RedirectURL = p.RedactText(rep.CaptivePortal.RedirectURL)
-		rep.CaptivePortal.Summary = p.RedactText(rep.CaptivePortal.Summary)
-	}
+	// Never retain proxy values, URLs, certificate names, or arbitrary custom hosts.
 	for i := range rep.Proxy.ConfiguredEnvVars {
-		rep.Proxy.ConfiguredEnvVars[i] = p.RedactText(rep.Proxy.ConfiguredEnvVars[i])
+		key, _, _ := strings.Cut(rep.Proxy.ConfiguredEnvVars[i], "=")
+		rep.Proxy.ConfiguredEnvVars[i] = privacy.SanitizeTerminal(key) + "=[redacted]"
+	}
+	type replacement struct{ original, redacted string }
+	var replacements []replacement
+	add := func(original, redacted string) {
+		if original != "" && original != redacted {
+			replacements = append(replacements, replacement{original, redacted})
+		}
+	}
+	add(rep.CaptivePortal.RedirectURL, "[URL redacted]")
+	add(rep.CaptivePortal.TargetURL, "[URL redacted]")
+	for _, q := range rep.DNS.Queries {
+		add(q.Domain, p.Hostname(q.Domain))
+	}
+	for _, v := range rep.Protocols {
+		add(v.Target, p.Hostname(v.Target))
+	}
+	for _, v := range rep.TLS {
+		add(v.Target, p.Hostname(v.Target))
+		add(v.Subject, p.Hostname(v.Subject))
+		add(v.Issuer, p.Hostname(v.Issuer))
+	}
+	sort.SliceStable(replacements, func(i, j int) bool { return len(replacements[i].original) > len(replacements[j].original) })
+	redact := func(value string) string {
+		// URL sanitization first prevents host replacement from preserving a credential or path.
+		for _, r := range replacements {
+			if r.redacted == "[URL redacted]" {
+				value = strings.ReplaceAll(value, r.original, r.redacted)
+			}
+		}
+		value = p.RedactText(value)
+		for _, r := range replacements {
+			if r.redacted != "[URL redacted]" {
+				value = strings.ReplaceAll(value, r.original, r.redacted)
+			}
+		}
+		return value
+	}
+	for _, f := range []*string{&rep.InterfaceName, &rep.DNS.Summary, &rep.Proxy.SystemProxyNote, &rep.Proxy.Summary,
+		&rep.CaptivePortal.Summary, &rep.CaptivePortal.Error, &rep.Exposure.DNSVisibility, &rep.Exposure.TransportVisibility,
+		&rep.Exposure.IntermediaryStatus, &rep.Exposure.Summary} {
+		*f = redact(*f)
+	}
+	for _, f := range []*string{&rep.CaptivePortal.TargetURL, &rep.CaptivePortal.RedirectURL} {
+		if *f != "" {
+			*f = "[URL redacted]"
+		}
+	}
+	for i := range rep.DNS.Queries {
+		q := &rep.DNS.Queries[i]
+		q.Domain = p.Hostname(q.Domain)
+		for j, a := range q.Addresses {
+			q.Addresses[j] = p.LocalIP(a)
+		}
+		q.Note = redact(q.Note)
+	}
+	for i := range rep.Protocols {
+		v := &rep.Protocols[i]
+		v.Target = p.Hostname(v.Target)
+		v.Note = redact(v.Note)
+	}
+	for i := range rep.TLS {
+		v := &rep.TLS[i]
+		v.Target = p.Hostname(v.Target)
+		v.Subject = p.Hostname(v.Subject)
+		v.Issuer = p.Hostname(v.Issuer)
+		v.Summary = redact(v.Summary)
+		v.Error = redact(v.Error)
+	}
+	for i := range rep.Proxy.ObservedHeaders {
+		key, _, _ := strings.Cut(rep.Proxy.ObservedHeaders[i], ":")
+		rep.Proxy.ObservedHeaders[i] = privacy.SanitizeTerminal(key) + ": [observed]"
 	}
 	for i := range rep.Findings {
-		rep.Findings[i].Detail = p.RedactText(rep.Findings[i].Detail)
-		rep.Findings[i].Evidence = p.RedactText(rep.Findings[i].Evidence)
+		rep.Findings[i].Detail = redact(rep.Findings[i].Detail)
+		rep.Findings[i].Evidence = redact(rep.Findings[i].Evidence)
 	}
 }
 

@@ -61,6 +61,13 @@ func executeTransparencyAudit(ctx context.Context, rt *runtimeCtx, record bool) 
 		// Deep copy slices before sanitizing stored copy
 		stored.Findings = append([]transparency.Finding(nil), live.Findings...)
 		stored.Proxy.ConfiguredEnvVars = append([]string(nil), live.Proxy.ConfiguredEnvVars...)
+		stored.Proxy.ObservedHeaders = append([]string(nil), live.Proxy.ObservedHeaders...)
+		stored.DNS.Queries = append([]transparency.DNSProbeRecord(nil), live.DNS.Queries...)
+		for i := range stored.DNS.Queries {
+			stored.DNS.Queries[i].Addresses = append([]string(nil), live.DNS.Queries[i].Addresses...)
+		}
+		stored.Protocols = append([]transparency.ProtocolProbeResult(nil), live.Protocols...)
+		stored.TLS = append([]transparency.TLSCertAuditResult(nil), live.TLS...)
 		transparency.SanitizeAuditReport(&stored, pseudo)
 	}
 

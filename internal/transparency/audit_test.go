@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -176,3 +177,25 @@ func TestAssessExposureAndPostureDiff(t *testing.T) {
 	}
 }
 
+func TestAuditRedactsProxyCredentialsHostsAndIPv6(t *testing.T) {
+	rep := AuditReport{
+		DNS:           DNSAuditResult{Queries: []DNSProbeRecord{{Domain: "secret.internal", Addresses: []string{"fd00::1234"}}}},
+		Proxy:         ProxyAuditResult{ConfiguredEnvVars: []string{"HTTPS_PROXY=http://alice:password@secret.internal:8080"}},
+		TLS:           []TLSCertAuditResult{{Target: "secret.internal:443", Subject: "secret.internal", Issuer: "Private CA"}},
+		CaptivePortal: CaptivePortalResult{RedirectURL: "https://secret.internal/login?token=secret-token", Summary: "redirect to https://secret.internal/login?token=secret-token"},
+		Findings:      []Finding{{Detail: "host secret.internal at fd00::1234 via Private CA", Evidence: "http://alice:password@secret.internal:8080"}},
+	}
+	SanitizeAuditReport(&rep, privacy.NewPseudonymizer(false))
+	b, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"alice", "password", "secret.internal", "fd00::1234", "secret-token", "Private CA"} {
+		if strings.Contains(string(b), secret) {
+			t.Fatalf("identifier leaked: %q", secret)
+		}
+	}
+	if len(rep.Proxy.ConfiguredEnvVars) != 1 || !strings.HasPrefix(rep.Proxy.ConfiguredEnvVars[0], "HTTPS_PROXY=") {
+		t.Fatal("proxy presence lost")
+	}
+}

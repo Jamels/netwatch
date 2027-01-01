@@ -2,14 +2,17 @@ package storage
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -26,8 +29,10 @@ var (
 
 // Store persists NetWatch sessions, samples, location markers, and events in SQLite.
 type Store struct {
-	db   *sql.DB
-	path string
+	db      *sql.DB
+	path    string
+	leaseMu sync.Mutex
+	leases  map[string]*os.File
 }
 
 // Open initializes the SQLite database at path, enforces 0700/0600 permissions,
@@ -67,7 +72,15 @@ func Open(path string) (*Store, error) {
 	}
 	_ = os.Chmod(path, privacy.OwnerFilePerm)
 
-	s := &Store{db: db, path: path}
+	canonical, err := filepath.Abs(path)
+	if err == nil {
+		canonical, err = filepath.EvalSymlinks(canonical)
+	}
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	s := &Store{db: db, path: canonical, leases: make(map[string]*os.File)}
 	if _, err := s.RecoverInterruptedSessions(); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("recover interrupted sessions: %w", err)
@@ -81,7 +94,33 @@ func (s *Store) Close() error {
 	if s == nil || s.db == nil {
 		return nil
 	}
-	return s.db.Close()
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	err := s.db.Close()
+	for id, file := range s.leases {
+		_ = file.Close()
+		delete(s.leases, id)
+	}
+	return err
+}
+
+// Each active recording owns an OS-level advisory lock. Unlike a PID this
+// survives concurrent readers and automatically releases after process death.
+func (s *Store) acquireSessionLease(id string) (*os.File, error) {
+	sum := sha256.Sum256([]byte(id))
+	path := s.path + ".session-" + hex.EncodeToString(sum[:]) + ".lock"
+	fd, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = unix.Flock(int(fd.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		_ = fd.Close()
+		if errors.Is(err, unix.EWOULDBLOCK) || errors.Is(err, unix.EAGAIN) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return fd, nil
 }
 
 // NewSessionID generates a concise, chronologically sortable unique session identifier.
@@ -93,6 +132,24 @@ func NewSessionID(now time.Time) string {
 
 // CreateSession persists a new session along with its configuration and capability snapshot.
 func (s *Store) CreateSession(sess network.Session, cfg network.SessionConfig, caps network.CapabilityReport) error {
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	var fd *os.File
+	if sess.Status == network.SessionRecording || sess.Status == network.SessionPaused {
+		var err error
+		fd, err = s.acquireSessionLease(sess.ID)
+		if err != nil {
+			return err
+		}
+		if fd == nil {
+			return errors.New("session already has an active recorder")
+		}
+		defer func() {
+			if fd != nil {
+				_ = fd.Close()
+			}
+		}()
+	}
 	cfgJSON, err := json.Marshal(cfg)
 	if err != nil {
 		return err
@@ -140,11 +197,20 @@ func (s *Store) CreateSession(sess network.Session, cfg network.SessionConfig, c
 		return err
 	}
 
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if fd != nil {
+		s.leases[sess.ID] = fd
+		fd = nil
+	}
+	return nil
 }
 
 // FinishSession finalizes an active session and closes any open location marker.
 func (s *Store) FinishSession(sessionID string, status network.SessionStatus, endedAt time.Time, durationMs, missedTicks int64) error {
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -172,7 +238,14 @@ func (s *Store) FinishSession(sessionID string, status network.SessionStatus, en
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if fd := s.leases[sessionID]; fd != nil {
+		_ = fd.Close()
+		delete(s.leases, sessionID)
+	}
+	return nil
 }
 
 // RecoverInterruptedSessions marks any unclosed 'recording' or 'paused' sessions from prior runs as 'interrupted'.
@@ -194,51 +267,84 @@ func (s *Store) RecoverInterruptedSessions() (int, error) {
 		}
 		list = append(list, item)
 	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, err
+	}
 	_ = rows.Close()
 
+	recovered := 0
 	for _, item := range list {
-		var lastTS sql.NullString
-		var lastElapsed sql.NullInt64
-		var count int64
-		var missed int64
-		err := s.db.QueryRow(`
+		lease, err := s.acquireSessionLease(item.id)
+		if err != nil {
+			return recovered, err
+		}
+		if lease == nil {
+			continue
+		}
+		changed, err := func() (bool, error) {
+			defer lease.Close()
+			// The record might have completed between the initial query and lock acquisition.
+			var status string
+			if err := s.db.QueryRow("SELECT status FROM sessions WHERE id = ?", item.id).Scan(&status); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return false, nil
+				}
+				return false, err
+			}
+			if status != "recording" && status != "paused" {
+				return false, nil
+			}
+			var lastTS sql.NullString
+			var lastElapsed sql.NullInt64
+			var count int64
+			var missed int64
+			err = s.db.QueryRow(`
 			SELECT MAX(timestamp), MAX(elapsed_ms), COUNT(*), COALESCE(SUM(missed_before), 0)
 			FROM samples WHERE session_id = ?;`, item.id).Scan(&lastTS, &lastElapsed, &count, &missed)
-		if err != nil {
-			return 0, err
-		}
-		endedAt := item.startedAt
-		if lastTS.Valid && lastTS.String != "" {
-			endedAt = lastTS.String
-		}
-		dur := lastElapsed.Int64
-		tx, err := s.db.Begin()
-		if err != nil {
-			return 0, err
-		}
-		_, err = tx.Exec(`
+			if err != nil {
+				return false, err
+			}
+			endedAt := item.startedAt
+			if lastTS.Valid && lastTS.String != "" {
+				endedAt = lastTS.String
+			}
+			dur := lastElapsed.Int64
+			tx, err := s.db.Begin()
+			if err != nil {
+				return false, err
+			}
+			_, err = tx.Exec(`
 			UPDATE sessions
 			SET status = ?, ended_at = ?, duration_ms = ?, sample_count = ?, missed_ticks = ?
 			WHERE id = ?;`,
-			string(network.SessionInterrupted), endedAt, dur, count, missed, item.id,
-		)
-		if err == nil {
-			_, err = tx.Exec(`
+				string(network.SessionInterrupted), endedAt, dur, count, missed, item.id,
+			)
+			if err == nil {
+				_, err = tx.Exec(`
 				UPDATE location_markers
 				SET ended_at = ?, elapsed_end_ms = ?
 				WHERE session_id = ? AND ended_at IS NULL;`,
-				endedAt, dur, item.id,
-			)
-		}
+					endedAt, dur, item.id,
+				)
+			}
+			if err != nil {
+				_ = tx.Rollback()
+				return false, err
+			}
+			if err := tx.Commit(); err != nil {
+				return false, err
+			}
+			return true, nil
+		}()
 		if err != nil {
-			_ = tx.Rollback()
-			return 0, err
+			return recovered, err
 		}
-		if err := tx.Commit(); err != nil {
-			return 0, err
+		if changed {
+			recovered++
 		}
 	}
-	return len(list), nil
+	return recovered, nil
 }
 
 // StartLocationMarker closes any currently open marker for the session and opens a new visit record.

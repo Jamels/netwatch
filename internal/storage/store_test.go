@@ -188,3 +188,42 @@ func TestStoreRetentionAndDelete(t *testing.T) {
 		t.Fatalf("expected 0 sessions after delete, got %d", len(list))
 	}
 }
+
+func TestOpeningSecondHandlePreservesActiveRecording(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "active.db")
+	writer, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	now := time.Now().UTC()
+	sess := network.Session{ID: "active-one", Mode: network.ModeSurvey, Status: network.SessionRecording, StartedAt: now}
+	if err := writer.CreateSession(sess, network.SessionConfig{}, network.CapabilityReport{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := writer.StartLocationMarker(sess.ID, "fixture", now, 0); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	data, err := reader.GetSessionData(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.Session.Status != network.SessionRecording || data.Markers[0].EndedAt != nil {
+		t.Fatalf("reader prematurely recovered active session: %+v", data.Session)
+	}
+	if err := writer.FinishSession(sess.ID, network.SessionCompleted, now.Add(4*time.Second), 4000, 0); err != nil {
+		t.Fatal(err)
+	}
+	data, err = reader.GetSessionData(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.Session.Status != network.SessionCompleted || data.Markers[0].EndedAt == nil || data.Markers[0].ElapsedEndMs == nil || *data.Markers[0].ElapsedEndMs != 4000 {
+		t.Fatalf("final marker invalid %+v", data.Markers[0])
+	}
+}
