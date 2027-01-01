@@ -43,3 +43,8 @@ NetWatch separates hardware discovery, active probing, transparency checks, even
   - Pure-Go SQLite (`modernc.org/sqlite`) configured with `WAL` mode, `synchronous=NORMAL`, `foreign_keys=ON`, `MaxOpenConns(1)`, and `0600` file permissions.
   - Normalized tables: `schema_migrations`, `sessions`, `session_configs`, `capabilities`, `location_markers`, `samples`, `events`, and `policy_audits`.
   - Incremental per-sample commits ensure unexpected crashes preserve recorded samples; `Open()` automatically recovers unclosed `'recording'`/`'paused'` sessions as `'interrupted'`.
+
+
+### Endpoint diagnostic engine
+
+`internal/diagnose/` contains the imported, MIT-licensed TRACR engine (cached upstream commit `1172e04`). The root CLI and option 6 route to its existing interactive interface and nested commands; it has its own redacted reports, storage and retention settings. Histories are deliberately separate and existing data is not migrated.

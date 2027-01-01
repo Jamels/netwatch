@@ -116,6 +116,9 @@ func (p *Pseudonymizer) Hostname(host string) string {
 
 var (
 	macRegexp  = regexp.MustCompile(`(?i)\b([0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b`)
+	urlRegexp  = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s<>"']+`)
+	ipv6Regexp = regexp.MustCompile(`(?i)[0-9a-f:.]*:[0-9a-f:.]+(?:%[a-z0-9_.-]+)?`)
+	hostRegexp = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*\b`)
 	ipv4Regexp = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
 )
 
@@ -126,8 +129,22 @@ func (p *Pseudonymizer) RedactText(s string) string {
 	if p != nil && p.raw {
 		return clean
 	}
-	out := macRegexp.ReplaceAllStringFunc(clean, func(match string) string {
+	out := urlRegexp.ReplaceAllString(clean, "[URL redacted]")
+	out = macRegexp.ReplaceAllStringFunc(out, func(match string) string {
 		return p.MAC(match)
+	})
+	out = ipv6Regexp.ReplaceAllStringFunc(out, func(match string) string {
+		candidate := strings.SplitN(match, "%", 2)[0]
+		if ip := net.ParseIP(candidate); ip != nil {
+			if ip.IsLoopback() {
+				return match
+			}
+			if ip.IsPrivate() || ip.IsLinkLocalUnicast() {
+				return p.LocalIP(match)
+			}
+			return p.PublicIP(match)
+		}
+		return match
 	})
 	out = ipv4Regexp.ReplaceAllStringFunc(out, func(match string) string {
 		ip := net.ParseIP(match)
@@ -142,7 +159,7 @@ func (p *Pseudonymizer) RedactText(s string) string {
 		}
 		return p.PublicIP(match)
 	})
-	return out
+	return hostRegexp.ReplaceAllStringFunc(out, p.Hostname)
 }
 
 // SanitizeSampleStrings cleans untrusted strings (ANSI/OSC/bidi) for local live display

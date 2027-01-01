@@ -27,6 +27,7 @@ const (
 	MenuActionAliases
 	MenuActionSessions
 	MenuActionDoctor
+	MenuActionDiagnose
 	MenuActionExit
 )
 
@@ -61,6 +62,7 @@ var mainMenuEntries = []menuEntry{
 	{Num: "3", Action: MenuActionPolicies, Title: "Policy History", Desc: "Review past network checks and compare changes over time"},
 	{Num: "4", Action: MenuActionSessions, Title: "Recorded Sessions", Desc: "Browse and replay saved monitoring and survey sessions"},
 	{Num: "5", Action: MenuActionDoctor, Title: "System Check", Desc: "Check network adapters, permissions, and probe availability"},
+	{Num: "6", Action: MenuActionDiagnose, Title: "Endpoint Diagnostics", Desc: "Trace endpoints, verify certificates, and run protocol checks"},
 }
 
 // MenuOptions configures the persistent guided main menu.
@@ -129,9 +131,9 @@ func (m *MenuModel) Init() tea.Cmd {
 	}
 }
 
-func (m *MenuModel) Result() MenuAction  { return m.action }
-func (m *MenuModel) PrivacyMode() bool   { return m.privacyMode }
-func (m *MenuModel) UPnPEnabled() bool   { return m.upnpEnabled }
+func (m *MenuModel) Result() MenuAction { return m.action }
+func (m *MenuModel) PrivacyMode() bool  { return m.privacyMode }
+func (m *MenuModel) UPnPEnabled() bool  { return m.upnpEnabled }
 
 func (m *MenuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -168,7 +170,7 @@ func (m *MenuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "enter", "space":
 			m.action = mainMenuEntries[m.cursor].Action
 			return m, tea.Quit
-		case "1", "2", "3", "4", "5":
+		case "1", "2", "3", "4", "5", "6":
 			for _, e := range mainMenuEntries {
 				if e.Num == key {
 					m.action = e.Action
@@ -316,7 +318,7 @@ func renderMenuView(m *MenuModel) string {
 
 	// Footer
 	footerKeys := formatKeyHints([]HelpBinding{
-		{Key: "1-5", Desc: "Open"},
+		{Key: "1-6", Desc: "Open"},
 		{Key: uiUpDown(th), Desc: "Move"},
 		{Key: "Enter", Desc: "Select"},
 		{Key: "?", Desc: "Help"},
@@ -337,7 +339,7 @@ func renderMenuView(m *MenuModel) string {
 
 	if m.showHelp {
 		bindings := []HelpBinding{
-			{Key: "1 .. 5", Desc: "Open workflow directly"},
+			{Key: "1 .. 6", Desc: "Open workflow directly"},
 			{Key: "Up / Down / Enter", Desc: "Select highlighted workflow"},
 			{Key: "A", Desc: "Manage friendly names for APs and routers"},
 			{Key: "D", Desc: "Try synthetic walkthrough demo"},

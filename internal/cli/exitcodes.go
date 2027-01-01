@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
+	diagcli "github.com/Jamels/netwatch/internal/diagnose/cli"
 	"github.com/Jamels/netwatch/internal/privacy"
 	"github.com/Jamels/netwatch/internal/storage"
 )
@@ -46,6 +47,9 @@ func withCode(code int, err error) error {
 func ExitCode(err error) int {
 	if err == nil {
 		return ExitOK
+	}
+	if code, ok := diagcli.ExitCode(err); ok {
+		return code
 	}
 	var ce *CLIError
 	if errors.As(err, &ce) && ce.Code != 0 {

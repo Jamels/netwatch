@@ -85,6 +85,8 @@ func assertBounds(t *testing.T, view string, width, height int, noColor bool) {
 }
 
 func TestResponsiveDashboardAllSizesThemesAndAdversarialStrings(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("NO_COLOR", "")
 	t.Setenv("CLICOLOR_FORCE", "1")
 	t.Setenv("COLORTERM", "truecolor")
 	sizes := [][2]int{
@@ -518,7 +520,7 @@ func TestMainMenuGuidedNumberedNavigationAndToggles(t *testing.T) {
 		menu.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
 		view := menu.View().Content
 		assertBounds(t, view, sz[0], sz[1], false)
-		for _, want := range []string{"START HERE", "1", "Network Check", "5", "System Check", "CorpWiFi"} {
+		for _, want := range []string{"START HERE", "1", "Network Check", "5", "System Check", "6", "Endpoint Diagnostics", "CorpWiFi"} {
 			if !strings.Contains(view, want) {
 				t.Fatalf("menu %dx%d missing %q", sz[0], sz[1], want)
 			}
@@ -556,6 +558,10 @@ func TestMainMenuGuidedNumberedNavigationAndToggles(t *testing.T) {
 	_, cmd = menu.Update(tea.KeyPressMsg{Code: '1', Text: "1"})
 	if cmd == nil || menu.Result() != MenuActionTransparency {
 		t.Fatalf("expected MenuActionTransparency on '1', got %v", menu.Result())
+	}
+	_, cmd = menu.Update(tea.KeyPressMsg{Code: '6', Text: "6"})
+	if cmd == nil || menu.Result() != MenuActionDiagnose {
+		t.Fatal("expected Diagnose shortcut on 6")
 	}
 }
 

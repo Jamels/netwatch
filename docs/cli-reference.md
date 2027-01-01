@@ -11,6 +11,7 @@ Running `netwatch` without subcommands launches the interactive Main Menu:
 - **`3` Policy History** — Review saved network checks and compare changes across locations or time.
 - **`4` Recorded Sessions** — Browse saved sessions, launch interactive replay, or inspect summaries.
 - **`5` System Check** — Inspect OS capabilities, routes, probe permissions, and dependencies.
+- **`6` Endpoint Diagnostics** — Open the TRACR endpoint diagnostic interface.
 - **`A` Device Names** — Assign friendly local labels to access points and routers.
 - **`D` Try Demo** — Preview the live monitor with clearly labeled `[SYNTHETIC DEMO]` data.
 - **`S` Privacy** — Mask network names, MACs, and IP addresses on screen.
@@ -54,10 +55,23 @@ Commands are grouped to match `netwatch --help`.
 | `netwatch alias set-ap <bssid> <name>` | Assign a friendly name to an AP BSSID/MAC | — |
 | `netwatch alias set-router <mac-or-ip> <name>` | Assign a friendly name to a router MAC or IP | — |
 | `netwatch alias remove <mac-or-ip>` | Remove an existing AP or router name | — |
+| `netwatch diagnose` | Open endpoint diagnostic UI | `--help` lists nested commands |
 | `netwatch doctor` | Check OS capabilities, routes, and probe support | `--json` |
 | `netwatch interfaces` | List network interfaces and default route | `--json` |
 | `netwatch version` | Print build version and metadata | `--json` |
 | `netwatch completion [bash\|zsh\|fish]` | Generate shell completion scripts | — |
+
+---
+
+## Endpoint Diagnostics
+
+Use `netwatch diagnose --help` for the nested commands. This mode has separate local storage and supports:
+
+- `trace <url>`, `network <url>`, `cert <https-url>`, `survey --profile <profile.json>`, `profile run <profile.json>`
+- `sessions list`, `export <id>`, `compare <id-a> <id-b>`
+- `demo` (offline synthetic data), `doctor`, and `version`
+
+Settings and records are stored separately from the NetWatch monitoring database. The main menu will not enter Diagnose while screen-sharing privacy is enabled: this mode does not provide the same live masking. The NetWatch flags `--config`, `--db`, `--privacy`, `--raw-identifiers`, and `--upnp` are not accepted by Diagnose. Use only authorised targets.
 
 ---
 
