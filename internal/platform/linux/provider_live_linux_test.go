@@ -2,11 +2,15 @@ package linux
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 )
 
 func TestLiveLinuxProviderOnVM(t *testing.T) {
+	if os.Getenv("NETWATCH_LIVE_SMOKE") != "1" {
+		t.Skip("set NETWATCH_LIVE_SMOKE=1 on an authorised Linux host")
+	}
 	p := NewProvider()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

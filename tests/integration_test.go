@@ -32,9 +32,10 @@ func buildTestBinary(t *testing.T) string {
 func runCLI(t *testing.T, bin string, env []string, args ...string) (string, string, int) {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
-	if len(env) > 0 {
-		cmd.Env = append(os.Environ(), env...)
-	}
+	// Avoid loading or writing the developer's real macOS/XDG config.
+	home := t.TempDir()
+	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "config"), "XDG_DATA_HOME="+filepath.Join(home, "data"))
+	cmd.Env = append(cmd.Env, env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -75,21 +76,6 @@ func TestCLIEndToEndDemoInspectExportCompareDeleteAndCompletions(t *testing.T) {
 	_, errOut, code := runCLI(t, bin, env, "--db", dbPath)
 	if code != 2 || strings.Contains(errOut, "\x1b") {
 		t.Fatalf("expected exit 2 without ANSI escapes in non-TTY, got code=%d stderr=%q", code, errOut)
-	}
-
-	// 3. Doctor & Interfaces JSON (verify no ANSI escapes & default MAC/IP redaction)
-	docOut, _, code := runCLI(t, bin, env, "doctor", "--json", "--db", dbPath)
-	if code != 0 || strings.Contains(docOut, "\x1b") {
-		t.Fatalf("doctor --json failed (code=%d): %s", code, docOut)
-	}
-	var docMap map[string]any
-	if err := json.Unmarshal([]byte(docOut), &docMap); err != nil {
-		t.Fatalf("invalid doctor JSON: %v", err)
-	}
-
-	ifOut, _, code := runCLI(t, bin, env, "interfaces", "--json", "--db", dbPath)
-	if code != 0 || strings.Contains(ifOut, "192.168.0.2") || strings.Contains(ifOut, "02:00:00:00:00:01") {
-		t.Fatalf("interfaces leaked raw IP/MAC by default (code=%d): %s", code, ifOut)
 	}
 
 	// 4. Demo headless recording #1
@@ -194,7 +180,36 @@ func TestCLIEndToEndDemoInspectExportCompareDeleteAndCompletions(t *testing.T) {
 	}
 }
 
+func TestHostDoctorAndInterfacesJSON(t *testing.T) {
+	bin := buildTestBinary(t)
+	tmp := t.TempDir()
+	dbPath := filepath.Join(tmp, "netwatch.db")
+	env := []string{"HOME=" + tmp, "XDG_CONFIG_HOME=" + filepath.Join(tmp, "cfg"), "XDG_DATA_HOME=" + filepath.Join(tmp, "data")}
+	cfgPath := filepath.Join(tmp, "config.toml")
+	if err := os.WriteFile(cfgPath, []byte("[probes]\ndisable_dns_probe = true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Ensure genuine host metadata is readable, without external DNS.
+	docOut, _, code := runCLI(t, bin, env, "doctor", "--json", "--db", dbPath, "--config", cfgPath)
+	if code != 0 || strings.Contains(docOut, "\x1b") {
+		t.Fatalf("doctor --json failed (code=%d): %s", code, docOut)
+	}
+	var docMap map[string]any
+	if err := json.Unmarshal([]byte(docOut), &docMap); err != nil {
+		t.Fatalf("invalid doctor JSON: %v", err)
+	}
+
+	ifOut, _, code := runCLI(t, bin, env, "interfaces", "--json", "--db", dbPath, "--config", cfgPath)
+	if code != 0 || strings.Contains(ifOut, "192.168.0.2") || strings.Contains(ifOut, "02:00:00:00:00:01") {
+		t.Fatalf("interfaces leaked raw IP/MAC by default (code=%d): %s", code, ifOut)
+	}
+}
+
 func TestLiveMonitorOnVMWithPrivacyDefault(t *testing.T) {
+	target := os.Getenv("NETWATCH_SMOKE_TARGET")
+	if os.Getenv("NETWATCH_LIVE_SMOKE") != "1" || target == "" {
+		t.Skip("set NETWATCH_LIVE_SMOKE=1 and NETWATCH_SMOKE_TARGET on an authorised wired host")
+	}
 	bin := buildTestBinary(t)
 	tmp := t.TempDir()
 	dbPath := filepath.Join(tmp, "live.db")
@@ -203,15 +218,19 @@ func TestLiveMonitorOnVMWithPrivacyDefault(t *testing.T) {
 		"XDG_DATA_HOME=" + filepath.Join(tmp, "data"),
 	}
 
-	out, errOut, code := runCLI(t, bin, env, "monitor", "--headless", "--duration", "3s", "--interval", "1s", "--name", "vm-live", "--json", "--db", dbPath)
+	cfgPath := filepath.Join(tmp, "config.toml")
+	if err := os.WriteFile(cfgPath, []byte("[probes]\ndisable_external_probe = true\ndisable_dns_probe = true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := runCLI(t, bin, env, "monitor", "--config", cfgPath, "--gateway", target, "--headless", "--duration", "3s", "--interval", "1s", "--name", "vm-live", "--json", "--db", dbPath)
 	if code != 0 {
 		t.Fatalf("live monitor failed (code=%d): stderr=%s\nstdout=%s", code, errOut, out)
 	}
 	if strings.Contains(out, "\x1b") {
 		t.Fatalf("headless JSON emitted ANSI escapes: %s", out)
 	}
-	// Privacy check: raw gateway IP (192.168.0.1) and local IP (192.168.0.2) must NOT appear in output or DB exports!
-	if strings.Contains(out, "192.168.0.1") || strings.Contains(out, "192.168.0.2") {
+	// The authorised gateway must not appear in default output or exports.
+	if strings.Contains(out, target) {
 		t.Fatalf("raw IP leaked in default privacy mode: %s", out)
 	}
 
@@ -222,14 +241,14 @@ func TestLiveMonitorOnVMWithPrivacyDefault(t *testing.T) {
 		t.Fatalf("live CSV export failed (code=%d)", code)
 	}
 	csvRaw, _ := os.ReadFile(csvPath)
-	if strings.Contains(string(csvRaw), "192.168.0.1") {
+	if strings.Contains(string(csvRaw), target) {
 		t.Fatalf("raw gateway IP leaked into CSV:\n%s", csvRaw)
 	}
 	recs, err := csv.NewReader(bytes.NewReader(csvRaw)).ReadAll()
 	if err != nil || len(recs) < 3 {
 		t.Fatalf("expected >= 2 data rows in live CSV, got %d err=%v", len(recs)-1, err)
 	}
-	// Header column check: gw_ip must be pseudonymized (GW-01), rssi_status must NOT be ok on wired enp0s3!
+	// The wired smoke test must preserve RTT without inventing Wi-Fi measurements.
 	hdr := recs[0]
 	col := map[string]int{}
 	for i, h := range hdr {
@@ -285,7 +304,11 @@ func TestDoctorOUIUPnPAndPrivacyFlags(t *testing.T) {
 		"XDG_DATA_HOME=" + filepath.Join(tmp, "data"),
 	}
 
-	out, errOut, code := runCLI(t, bin, env, "doctor", "--json")
+	cfgPath := filepath.Join(tmp, "config.toml")
+	if err := os.WriteFile(cfgPath, []byte("[probes]\ndisable_dns_probe = true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := runCLI(t, bin, env, "doctor", "--json", "--config", cfgPath, "--db", filepath.Join(tmp, "test.db"))
 	if code != 0 {
 		t.Fatalf("doctor --json failed (code=%d): %s\n%s", code, errOut, out)
 	}
@@ -315,7 +338,7 @@ func TestDoctorOUIUPnPAndPrivacyFlags(t *testing.T) {
 		}
 	}
 
-	out2, errOut2, code2 := runCLI(t, bin, env, "doctor", "--privacy", "--upnp", "--json")
+	out2, errOut2, code2 := runCLI(t, bin, env, "doctor", "--privacy", "--upnp", "--json", "--config", cfgPath, "--db", filepath.Join(tmp, "test.db"))
 	if code2 != 0 {
 		t.Fatalf("doctor --privacy --upnp --json failed: %s\n%s", errOut2, out2)
 	}

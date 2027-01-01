@@ -34,4 +34,6 @@ jobs:
       - name: Run unit tests
         run: CGO_ENABLED=1 go test -race ./internal/...
       - name: Run read-only doctor check
-        run: ./netwatch doctor --json
+        run: |
+          printf '[probes]\ndisable_dns_probe = true\n' > "$RUNNER_TEMP/netwatch-doctor.toml"
+          ./netwatch doctor --json --config "$RUNNER_TEMP/netwatch-doctor.toml" --db "$RUNNER_TEMP/netwatch-doctor.db"

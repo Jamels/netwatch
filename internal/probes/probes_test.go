@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -103,24 +104,88 @@ func TestParseIperf3JSON(t *testing.T) {
 	}
 }
 
-func TestLiveAutoProberOnVM(t *testing.T) {
-	p := NewLatencyProber("auto", 500*time.Millisecond, 443)
+func TestAutoProberCapability(t *testing.T) {
+	p := NewLatencyProber("auto", time.Second, 443)
 	defer p.Close()
+	cap := p.Capability()
+	// Capability selection depends on the OS, but does not need a remote host.
+	if cap.Supported {
+		if cap.Mode != "icmp" && cap.Mode != "ping" {
+			t.Fatalf("unexpected automatic backend: %+v", cap)
+		}
+		if cap.Source == "" {
+			t.Fatal("supported backend has no provenance")
+		}
+	} else {
+		m := p.Probe(context.Background(), "127.0.0.1", time.Second)
+		if m.Status != network.StatusPermissionDenied || m.Reason == "" {
+			t.Fatalf("unsupported backend did not report its limitation: %+v", m)
+		}
+	}
+}
+
+func TestPersistentPingWorkerFixture(t *testing.T) {
+	// Feed deterministic parsed samples to the same worker that Probe consumes.
+	// No system ping process or network is needed.
+	const target = "127.0.0.1"
+	w := &pingWorker{target: target, notifyCh: make(chan struct{})}
+	p := &PersistentPingProber{pingBin: "fixture", interval: time.Minute, workers: map[string]*pingWorker{target: w}}
+	first := time.Now()
+	w.publish(pingSample{rttMs: 0.43, at: first})
+	m := p.Probe(context.Background(), target, time.Second)
+	if m.Status != network.StatusOK || m.Value != 0.43 || m.Source != "icmp-ping" {
+		t.Fatalf("first sample: %+v", m)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	m = p.Probe(ctx, target, time.Second)
+	if m.Status != network.StatusTimeout || m.Reason != "cancelled" {
+		t.Fatalf("consumed sample replayed: %+v", m)
+	}
+
+	w.publish(pingSample{rttMs: 0.71, at: time.Now()})
+	m = p.Probe(context.Background(), target, time.Second)
+	if m.Status != network.StatusOK || m.Value != 0.71 || m.Source != "icmp-ping" {
+		t.Fatalf("second sample: %+v", m)
+	}
+	if p.workers[target] != w {
+		t.Fatal("persistent worker was replaced")
+	}
+	w.publish(pingSample{timedOut: true, errMsg: "request timed out", at: time.Now()})
+	m = p.Probe(context.Background(), target, time.Second)
+	if m.Status != network.StatusTimeout || m.Reason != "request timed out" {
+		t.Fatalf("timeout was not preserved: %+v", m)
+	}
+}
+
+func TestLiveAutoProberOnVM(t *testing.T) {
+	target := os.Getenv("NETWATCH_SMOKE_TARGET")
+	if os.Getenv("NETWATCH_LIVE_SMOKE") != "1" || target == "" {
+		t.Skip("set NETWATCH_LIVE_SMOKE=1 and NETWATCH_SMOKE_TARGET to an authorised endpoint")
+	}
+	testAutoProber(t, target)
+}
+
+func testAutoProber(t *testing.T, target string) {
+	t.Helper()
+	p := NewLatencyProber("auto", 200*time.Millisecond, 443)
+	defer p.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
 
 	capInfo := p.Capability()
 	if !capInfo.Supported {
-		t.Skipf("no supported latency probe on host: %s", capInfo.Reason)
+		m := p.Probe(ctx, target, time.Second)
+		if m.Status != network.StatusPermissionDenied || m.Reason == "" {
+			t.Fatalf("unsupported backend did not report its limitation: %+v", m)
+		}
+		return
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-
-	m1 := p.Probe(ctx, "192.168.0.1", 800*time.Millisecond)
-	if m1.Status != network.StatusOK || m1.Value <= 0 {
-		t.Fatalf("expected real latency > 0 ms to 192.168.0.1, got %+v", m1)
-	}
-	m2 := p.Probe(ctx, "192.168.0.1", 800*time.Millisecond)
-	if m2.Status != network.StatusOK || m2.Value <= 0 {
-		t.Fatalf("expected second sample from persistent worker to succeed, got %+v", m2)
+	for i := range 2 {
+		m := p.Probe(ctx, target, 2*time.Second)
+		if m.Status != network.StatusOK || m.Value < 0 || m.Source != capInfo.Source {
+			t.Fatalf("expected measured latency sample %d, got %+v", i+1, m)
+		}
 	}
 }

@@ -63,3 +63,15 @@ Run these checks on real hardware (macOS laptop with native `CGO_ENABLED=1` buil
 - [ ] Walk between two access points on a mesh network: verify `ap_roam` event fires and `samples.csv` / `report.md` record the AP sequence.
 - [ ] Switch to a different SSID or plug in Ethernet / connect a VPN: verify `network_change` / `route_change` / `[ETHERNET]` / `[VPN OVER WI-FI]` topology notes update accurately without fabricating RF metrics on wired Ethernet.
 - [ ] Test `netwatch replay latest` and `netwatch compare` across two sessions.
+
+### Network smoke tests
+
+Default latency tests use a deterministic ping-worker fixture and real loopback TCP measurement. They do not assume a specific gateway or an ICMP-permitting network. The wired fixture also records measured RTTs to temporary SQLite and verifies redacted JSON/CSV exports without fabricated RSSI.
+
+On an authorised wired network, opt in to actual gateway/endpoint probes (choose a reachable IPv4 address you are authorised to test):
+
+```bash
+NETWATCH_LIVE_SMOKE=1 NETWATCH_SMOKE_TARGET=<authorised-ip> go test ./internal/probes ./tests -run 'TestLiveAutoProberOnVM|TestLiveMonitorOnVMWithPrivacyDefault'
+```
+
+On a Linux host, `NETWATCH_LIVE_SMOKE=1 go test ./internal/platform/linux -run TestLiveLinuxProviderOnVM` additionally checks real interface metadata. Doctor/interface tests inspect the host without external DNS and can be omitted during strictly fixture-only validation.
